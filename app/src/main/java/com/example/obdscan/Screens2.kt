@@ -144,7 +144,7 @@ fun OverviewPage(vm: ObdViewModel) {
 
 // ---------------------------------------------------------------- Tools
 
-enum class Tool { SYSTEMS, BATTERY, REPORT, HISTORY, WATCHLIST, MODE06, VEHICLE, EXTENDED }
+enum class Tool { SYSTEMS, BATTERY, REPORT, HISTORY, WATCHLIST, MODE06, VEHICLE, EXTENDED, PIDLIST }
 
 @Composable
 fun ToolsHost(vm: ObdViewModel) {
@@ -163,6 +163,7 @@ fun ToolsHost(vm: ObdViewModel) {
             if (vm.caps?.mode06 == true) ToolCard("Self-test results (Mode 06)", "The car's own emissions-related self-test results with pass or fail.") { tool = Tool.MODE06 }
             ToolCard("Vehicle check", "Clues about recent resets or odometer changes, and how this car's mileage compares with earlier scans.") { tool = Tool.VEHICLE }
             ToolCard("Vehicle-specific data", "Find your exact make and model to unlock extra read-only readings beyond the generic standard, where available.") { tool = Tool.EXTENDED }
+            ToolCard("PID list", "Every standard reading this app knows about, and whether this car supports it.") { tool = Tool.PIDLIST }
         }
         Tool.SYSTEMS -> Column(Modifier.fillMaxSize()) { BackRow("All systems scan") { tool = null }; SystemsPage(vm) }
         Tool.BATTERY -> Column(Modifier.fillMaxSize()) { BackRow("Battery & charging test") { tool = null }; BatteryPage(vm) }
@@ -172,6 +173,7 @@ fun ToolsHost(vm: ObdViewModel) {
         Tool.MODE06 -> Column(Modifier.fillMaxSize()) { BackRow("Self-test results") { tool = null }; Mode06Page(vm) }
         Tool.VEHICLE -> Column(Modifier.fillMaxSize()) { BackRow("Vehicle check") { tool = null }; VehicleCheckPage(vm) }
         Tool.EXTENDED -> Column(Modifier.fillMaxSize()) { BackRow("Vehicle-specific data") { tool = null }; VehicleProfilePage(vm) }
+        Tool.PIDLIST -> Column(Modifier.fillMaxSize()) { BackRow("PID list") { tool = null }; PidListPage(vm) }
     }
 }
 

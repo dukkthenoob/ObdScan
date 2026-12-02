@@ -777,6 +777,10 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     var caps by mutableStateOf<Capabilities?>(null)
         private set
 
+    /** Every PID number (standard Mode 01 + any from a loaded vehicle profile) the car answered as supported. */
+    val supportedPids: Set<Int>
+        get() = supported
+
     /** Petrol or diesel, from the "compression ignition" flag in the readiness data. */
     val fuelType: FuelType
         get() = when (overview?.readiness?.diesel) {

@@ -2,15 +2,22 @@ package com.example.obdscan
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.example.obdscan.obd.Pids
 import com.example.obdscan.obd.UpdateCheck
 import com.example.obdscan.obd.midName
 import com.example.obdscan.obd.tidName
@@ -266,6 +273,75 @@ fun UpdatesPage() {
             "The app also checks once a day in the background and shows a notification if there's something new, " +
                 "so you don't have to remember to look. This only reads the repository's public release list on " +
                 "GitHub - nothing is downloaded or installed without you tapping to do it.",
+            style = MaterialTheme.typography.bodySmall, color = muted,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- PID list
+
+private enum class PidFilter { ALL, SUPPORTED, UNSUPPORTED }
+
+@Composable
+fun PidListPage(vm: ObdViewModel) {
+    val supported = vm.supportedPids
+    val all = remember { Pids.all.sortedBy { it.pid } }
+    var filter by rememberSaveable { mutableStateOf(PidFilter.ALL) }
+    val shown = when (filter) {
+        PidFilter.ALL -> all
+        PidFilter.SUPPORTED -> all.filter { it.pid in supported }
+        PidFilter.UNSUPPORTED -> all.filter { it.pid !in supported }
+    }
+    val supportedCount = all.count { it.pid in supported }
+    val okColor = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            "$supportedCount of ${all.size} standard readings this app knows about are supported by this car.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = filter == PidFilter.ALL, onClick = { filter = PidFilter.ALL }, label = { Text("All (${all.size})") })
+            FilterChip(
+                selected = filter == PidFilter.SUPPORTED, onClick = { filter = PidFilter.SUPPORTED },
+                label = { Text("Supported ($supportedCount)") },
+            )
+            FilterChip(
+                selected = filter == PidFilter.UNSUPPORTED, onClick = { filter = PidFilter.UNSUPPORTED },
+                label = { Text("Not (${all.size - supportedCount})") },
+            )
+        }
+        HorizontalDivider()
+        LazyColumn(Modifier.weight(1f)) {
+            items(shown, key = { it.pid }) { def ->
+                val isSupported = def.pid in supported
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "%02X".format(def.pid), Modifier.weight(0.16f),
+                        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Column(Modifier.weight(0.64f)) {
+                        Text(def.name, style = MaterialTheme.typography.bodyMedium)
+                        if (def.unit.isNotBlank()) Text(def.unit, style = MaterialTheme.typography.bodySmall, color = muted)
+                    }
+                    Text(
+                        if (isSupported) "✓" else "—", Modifier.weight(0.2f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.Bold,
+                        color = if (isSupported) okColor else muted,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        Text(
+            "This only covers standard PIDs this app understands (the Mode 01 table plus the few it defines itself). " +
+                "A car reporting \"not supported\" for something just means it doesn't expose that particular reading - " +
+                "most cars support only a subset, and that's normal.",
             style = MaterialTheme.typography.bodySmall, color = muted,
         )
     }
