@@ -1,0 +1,200 @@
+package com.example.obdscan
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.example.obdscan.obd.midName
+import com.example.obdscan.obd.tidName
+import androidx.compose.ui.text.font.FontWeight
+
+// ---------------------------------------------------------------- Self-test results (Mode 06)
+
+private fun fmtU(v: Double, unit: String): String {
+    val s = if (v == Math.rint(v)) "%.0f".format(v) else "%.3f".format(v).trimEnd('0').trimEnd('.')
+    return if (unit.isBlank()) s else "$s $unit"
+}
+
+@Composable
+fun Mode06Page(vm: ObdViewModel) {
+    LaunchedEffect(Unit) { if (vm.mode06 == null) vm.loadMode06() }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val tests = vm.mode06
+    val failed = tests?.count { it.pass == false } ?: 0
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = if (failed > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+            ),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    when {
+                        tests == null -> "Reading…"
+                        tests.isEmpty() -> "The car returned no self-test results"
+                        failed > 0 -> "$failed of ${tests.size} tests outside their limits"
+                        else -> "All ${tests.size} tests within their limits"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    "Self-tests the car runs on its emissions systems. A result outside its limits can hint at which system is struggling, sometimes before a warning light.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (vm.mode06Busy) {
+            LinearProgressIndicator(progress = { vm.mode06Progress }, modifier = Modifier.fillMaxWidth())
+        }
+        tests?.groupBy { it.mid }?.toSortedMap()?.forEach { (mid, list) ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(midName(mid), style = MaterialTheme.typography.titleSmall)
+                    // Failing tests first, then passing ones, then ones with nothing to compare against -
+                    // so the entries worth a look aren't buried under rows that carry no signal.
+                    list.sortedBy { when (it.pass) { false -> 0; true -> 1; null -> 2 } }.forEach { t ->
+                        val limits = when {
+                            t.scaledMin != null && t.scaledMax != null -> "limits ${fmtU(t.scaledMin!!, t.unit)} to ${fmtU(t.scaledMax!!, t.unit)}"
+                            t.scaledMin != null -> "min ${fmtU(t.scaledMin!!, t.unit)}"
+                            t.scaledMax != null -> "max ${fmtU(t.scaledMax!!, t.unit)}"
+                            else -> "no limit to compare against"
+                        }
+                        val guess = tidName(t.mid, t.tid)
+                        val note = if (guess != null) "$guess · $limits" else limits
+                        FindingRow("Test ID %02X".format(t.tid), fmtU(t.scaledValue, t.unit), t.pass, note)
+                    }
+                }
+            }
+        }
+        vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        OutlinedButton(onClick = { vm.loadMode06() }, enabled = !vm.mode06Busy) {
+            Text(if (vm.mode06Busy) "Reading…" else "Read again")
+        }
+        Text(
+            "The group name (e.g. \"Misfire, cylinder 1\") tells you what's being tested. The \"Test ID\" number within " +
+                "it is defined by the car's manufacturer rather than a universal standard, so most of them don't have a " +
+                "reliable plain-English name the way fault codes do. A few test IDs (marked \"likely\") are labeled anyway, " +
+                "because those specific ones are documented the same way across several manufacturers - misfire counting " +
+                "in particular is spelled out by regulation, which is why it's consistent. Everything else still shows " +
+                "as its raw ID, with the value and limits in real units, which is the part that reliably tells you " +
+                "whether a result looks reasonable.",
+            style = MaterialTheme.typography.bodySmall, color = muted,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- Vehicle check
+
+@Composable
+fun VehicleCheckPage(vm: ObdViewModel) {
+    LaunchedEffect(Unit) { if (vm.vehicleCheck == null) vm.runVehicleCheck() }
+    val list = vm.vehicleCheck
+    val flagged = list?.count { it.ok == false } ?: 0
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = if (flagged > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+            ),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    when {
+                        list == null -> "Checking…"
+                        flagged > 0 -> "$flagged thing(s) worth a closer look"
+                        else -> "Nothing unusual among the checks that could be run"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    "These checks can raise questions. They can't prove an odometer is genuine or that a car has no accident history.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        Column { list?.forEach { FindingRow(it.label, it.value, it.ok, it.note) } }
+        vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        OutlinedButton(onClick = { vm.runVehicleCheck() }, enabled = !vm.vehicleCheckBusy) {
+            Text(if (vm.vehicleCheckBusy) "Checking…" else "Run again")
+        }
+        Text(
+            "Not covered yet: comparing the mileage stored in the car's other modules. If you're buying a car, also use a VIN history report and an inspection.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- Vehicle-specific data (Mode 22 / OBDb)
+
+@Composable
+fun VehicleProfilePage(vm: ObdViewModel) {
+    var query by remember { mutableStateOf(vm.guessedMake.orEmpty()) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            "Some cars expose extra manufacturer-specific readings (per-injector detail, EGR position, " +
+                "boost and air temperatures, and more) beyond the standard set every car supports. These come " +
+                "from an open, community-contributed database (OBDb) and are only ever read, never written.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        val repo = vm.extRepo
+        if (repo != null) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Using: $repo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${vm.extCommands.sumOf { it.signals.size }} extra readings found. They'll appear on the Live page once connected.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedButton(onClick = { vm.removeVehicleProfile() }) { Text("Remove") }
+                }
+            }
+        } else {
+            Text("No vehicle-specific profile selected yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HorizontalDivider()
+        Text("Find your vehicle", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = query, onValueChange = { query = it },
+            label = { Text("Make (e.g. Toyota, Ford, BMW)") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+        Button(onClick = { vm.searchVehicleProfiles(query) }, enabled = query.isNotBlank() && !vm.extSearching) {
+            Text(if (vm.extSearching) "Searching…" else "Search")
+        }
+        vm.extError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (vm.extBusy) Text("Downloading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        vm.extResults.forEach { r ->
+            Card(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(r, Modifier.weight(1f))
+                    TextButton(onClick = { vm.selectVehicleProfile(r) }, enabled = !vm.extBusy) { Text("Use") }
+                }
+            }
+        }
+        if (!vm.extSearching && vm.extResults.isEmpty() && query.isNotBlank()) {
+            Text(
+                "This covers whichever makes and models the open community database has contributed so far - " +
+                    "not every car has an entry, and that's fine: the app works with the standard readings either way.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

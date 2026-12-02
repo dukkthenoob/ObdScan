@@ -1,0 +1,443 @@
+package com.example.obdscan.obd
+
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.IOException
+
+enum class CodeKind(val label: String, val cmd: String, val prefix: String) {
+    STORED("Stored", "03", "43"),
+    PENDING("Pending", "07", "47"),
+    PERMANENT("Permanent", "0A", "4A"),
+}
+
+data class MilInfo(val milOn: Boolean, val codeCount: Int)
+
+/**
+ * One self-test result (Mode 06). value/min/max are the car's raw 16-bit numbers; uasid says how to
+ * scale them into a real value (volts, seconds, a ratio...) - see [Uas]. A raw limit of 0xFFFF means
+ * "no limit given" (a normal and common case, not a car fault).
+ */
+data class Mode06Test(val mid: Int, val tid: Int, val uasid: Int, val value: Int, val min: Int, val max: Int) {
+    val scaledValue: Double get() = Uas.scaled(uasid, value)
+    val unit: String get() = Uas.unit(uasid)
+    private val noLimits: Boolean get() = (min == 0 && max == 0) || (min == 0xFFFF && max == 0xFFFF)
+    val scaledMin: Double? get() = if (noLimits || min == 0xFFFF) null else Uas.scaled(uasid, min)
+    val scaledMax: Double? get() = if (noLimits || max == 0xFFFF) null else Uas.scaled(uasid, max)
+
+    /** true = inside the limits, false = outside, null = the car gives no usable limits. */
+    val pass: Boolean?
+        get() {
+            val lo = scaledMin; val hi = scaledMax
+            if (lo == null && hi == null) return null
+            val v = scaledValue
+            return (lo == null || v >= lo) && (hi == null || v <= hi)
+        }
+}
+
+fun midName(mid: Int): String = when (mid) {
+    in 0x01..0x10 -> "Oxygen sensor monitor B${(mid - 1) / 4 + 1}S${(mid - 1) % 4 + 1}"
+    in 0x21..0x24 -> "Catalyst monitor, bank ${mid - 0x20}"
+    in 0x31..0x34 -> "EGR monitor, bank ${mid - 0x30}"
+    in 0x35..0x38 -> "Variable valve timing monitor, bank ${mid - 0x34}"
+    0x39 -> "EVAP leak test (large)"
+    0x3A -> "EVAP leak test (medium)"
+    0x3B -> "EVAP leak test (small)"
+    0x3C -> "EVAP leak test (very small)"
+    0x3D -> "EVAP purge flow"
+    in 0x41..0x50 -> "Oxygen sensor heater B${(mid - 0x41) / 4 + 1}S${(mid - 0x41) % 4 + 1}"
+    in 0x61..0x64 -> "Heated catalyst, bank ${mid - 0x60}"
+    0x71, 0x72 -> "Secondary air system"
+    in 0x81..0x84 -> "Fuel system monitor, bank ${mid - 0x80}"
+    0xA1 -> "Misfire monitor (general)"
+    in 0xA2..0xAD -> "Misfire, cylinder ${mid - 0xA1}"
+    else -> "Test group %02X".format(mid)
+}
+
+/**
+ * A best-effort label for the handful of Mode 06 test IDs that are documented the same way across
+ * several manufacturers' own Mode 06 references (misfire counting is federally specified, which is
+ * why those two are consistent; most other test IDs are not, and are left unlabeled rather than
+ * guessed). Returns null when we don't have real corroboration - most test IDs fall here.
+ */
+fun tidName(mid: Int, tid: Int): String? = when {
+    mid in 0xA1..0xAD && tid == 0x0B -> "likely: misfire counts, weighted over the last 10 driving cycles"
+    mid in 0xA1..0xAD && tid == 0x0C -> "likely: misfire counts, current driving cycle"
+    mid in 0x01..0x10 && tid == 0x01 -> "likely: rich-to-lean switch threshold voltage"
+    mid in 0x01..0x10 && tid == 0x02 -> "likely: lean-to-rich switch threshold voltage"
+    else -> null
+}
+
+/** Self-test monitors: name to "complete?" (only monitors the car supports are listed). */
+data class Readiness(val monitors: List<Pair<String, Boolean>>, val diesel: Boolean)
+
+/** A fault code read from one control module. status is the UDS status byte when available. */
+data class ModuleDtc(val code: String, val status: Int?, val kind: String? = null)
+
+/** Result of reading one module: null dtcs = it never answered a fault-code request; log = raw replies for troubleshooting. */
+data class ModuleRead(val dtcs: List<ModuleDtc>?, val log: List<String>)
+
+/** One command in flight at a time. Every command passes through the whitelist first. */
+class ObdSession(private val transport: ObdTransport) {
+    private val mutex = Mutex()
+    private var canMode = false
+    private var fastSuffix = false
+    private var multiOk = true
+
+    /** Optional digit telling the adapter how many replies to expect, so it doesn't wait out its timeout. */
+    private fun suffix() = if (fastSuffix) "1" else ""
+
+    suspend fun send(command: String, timeoutMs: Long = 5_000): String = mutex.withLock {
+        val cmd = command.trim().uppercase()
+        require(CommandWhitelist.isAllowed(cmd)) { "Blocked command: $cmd" }
+        while (transport.incoming.tryReceive().isSuccess) { /* drop stale data */ }
+        transport.write("$cmd\r")
+        val buf = StringBuilder()
+        try {
+            withTimeout(timeoutMs) {
+                while (!buf.contains('>')) buf.append(transport.incoming.receive())
+            }
+        } catch (e: TimeoutCancellationException) {
+            throw IOException("No answer within ${timeoutMs / 1000.0} s. Check the adapter and that the ignition is on.")
+        }
+        buf.toString().replace(">", "").lines().map { it.trim() }
+            .filter { it.isNotEmpty() && it != cmd && it != "SEARCHING..." }
+            .joinToString("\n")
+    }
+
+    suspend fun initialise() {
+        send("ATZ", 8_000)
+        for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATSP0")) send(c)
+    }
+
+    /** Asks the car which mode-01 PIDs it supports (the 0100/0120/0140... bitmask chain). */
+    suspend fun supportedPids(): Set<Int> {
+        val out = mutableSetOf<Int>()
+        var base = 0
+        while (base <= 0xC0) {
+            val pid = "%02X".format(base)
+            val line = send("01$pid", 15_000).lines().map { it.replace(" ", "") }
+                .firstOrNull { it.startsWith("41$pid") && it.length >= 12 } ?: break
+            val mask = line.substring(4, 12).toLongOrNull(16) ?: break
+            for (i in 0 until 32) if (mask and (1L shl (31 - i)) != 0L) out += base + i + 1
+            if (mask and 1L == 0L) break
+            base += 0x20
+        }
+        return out
+    }
+
+
+    /** Detects CAN and whether the adapter accepts the expected-response digit. Both only make live data faster. */
+    suspend fun probeFeatures() {
+        canMode = send("ATDPN").trim().lastOrNull() in listOf('6', '7', '8', '9')
+        fastSuffix = canMode && send("01001").lines().any { it.replace(" ", "").startsWith("4100") }
+        multiOk = true
+    }
+
+    /** Reads several PIDs, combining them into few requests on CAN. Falls back to one-by-one if the car refuses. */
+    suspend fun readPids(pids: List<Int>, timeoutMs: Long = 2_000): Map<Int, ByteArray> {
+        val out = mutableMapOf<Int, ByteArray>()
+        val groups = if (canMode && multiOk) groupPids(pids) else pids.map { listOf(it) }
+        for (g in groups) {
+            if (g.size == 1) { readPid(g[0])?.let { out[g[0]] = it }; continue }
+            val parsed = readGroup(g, timeoutMs)
+            if (parsed != null) out.putAll(parsed)
+            else { multiOk = false; for (p in g) readPid(p)?.let { out[p] = it } }
+        }
+        return out
+    }
+
+    // Keep each reply inside one CAN frame (7 bytes) so no multi-frame handling is needed.
+    private fun groupPids(pids: List<Int>): List<List<Int>> {
+        val groups = mutableListOf<List<Int>>()
+        var cur = mutableListOf<Int>()
+        var size = 0
+        for (p in pids) {
+            val len = Pids.byId[p]?.bytes ?: 4
+            if (cur.isNotEmpty() && (size + 1 + len > 6 || cur.size >= 6)) { groups += cur; cur = mutableListOf(); size = 0 }
+            cur += p; size += 1 + len
+        }
+        if (cur.isNotEmpty()) groups += cur
+        return groups
+    }
+
+    private suspend fun readGroup(group: List<Int>, timeoutMs: Long): Map<Int, ByteArray>? {
+        val cmd = "01" + group.joinToString("") { "%02X".format(it) } + suffix()
+        val line = send(cmd, timeoutMs).lines().map { it.replace(" ", "").uppercase() }
+            .firstOrNull { it.startsWith("41") } ?: return null
+        var i = 2
+        val out = mutableMapOf<Int, ByteArray>()
+        for (p in group) {
+            val len = Pids.byId[p]?.bytes ?: return null
+            if (line.length < i + 2 + len * 2) return null
+            if (line.substring(i, i + 2).toIntOrNull(16) != p) return null
+            i += 2
+            out[p] = line.substring(i, i + len * 2).chunked(2).map { (it.toIntOrNull(16) ?: return null).toByte() }.toByteArray()
+            i += len * 2
+        }
+        return out
+    }
+
+    suspend fun supportsMode06(): Boolean =
+        reassemble(send("0600", 5_000)).any { it.startsWith("4600") }
+
+    /** Every self-test result the car offers (Mode 06). Read-only. */
+    suspend fun readMode06(onProgress: (Float) -> Unit): List<Mode06Test> {
+        val mids = mutableListOf<Int>()
+        var base = 0
+        while (base <= 0xE0) {
+            val hex = reassemble(send("06%02X".format(base), 5_000)).firstOrNull { it.startsWith("46%02X".format(base)) } ?: break
+            val mask = hex.drop(4).take(8).toLongOrNull(16) ?: break
+            for (i in 0 until 32) if (mask and (1L shl (31 - i)) != 0L) mids += base + i + 1
+            if (mask and 1L == 0L) break
+            base += 0x20
+        }
+        val real = mids.filter { it % 0x20 != 0 }
+        val tests = mutableListOf<Mode06Test>()
+        for ((n, mid) in real.withIndex()) {
+            onProgress(n.toFloat() / real.size)
+            val hex = reassemble(send("06%02X".format(mid), 5_000)).firstOrNull { it.startsWith("46%02X".format(mid)) } ?: continue
+            hex.drop(4).chunked(16).filter { it.length == 16 }.forEach { e ->
+                fun b(i: Int) = e.substring(i * 2, i * 2 + 2).toInt(16)
+                tests += Mode06Test(mid, b(0), b(1), b(2) * 256 + b(3), b(4) * 256 + b(5), b(6) * 256 + b(7))
+            }
+        }
+        onProgress(1f)
+        return tests
+    }
+
+    /** One manufacturer-specific identifier (Mode 22), from the profile matched to this vehicle. Read-only. */
+    suspend fun readExtended(hdr: Int, did: String): ByteArray? {
+        try {
+            send("ATSH%03X".format(hdr))
+            for (hex in reassemble(send("22$did", 4_000))) {
+                if (hex.startsWith("62$did")) {
+                    return hex.drop(6).chunked(2).mapNotNull { it.toIntOrNull(16)?.toByte() }.toByteArray()
+                }
+            }
+            return null
+        } finally { withContext(NonCancellable) { runCatching { send("ATSH7DF") } } }
+    }
+
+    /** Mode 04: clears stored codes, freeze frame and readiness. Only called after the UI guardrails pass. */
+    suspend fun clearCodes(): Boolean =
+        send("04", 10_000).replace(" ", "").lines().any { it.startsWith("44") }
+
+    /** Warning-light status and the number of stored codes the car reports (PID 0101). */
+    suspend fun readMil(): MilInfo? {
+        val line = send("0101").lines().map { it.replace(" ", "") }
+            .firstOrNull { it.startsWith("4101") && it.length >= 8 } ?: return null
+        val a = line.substring(4, 6).toIntOrNull(16) ?: return null
+        return MilInfo(milOn = a and 0x80 != 0, codeCount = a and 0x7F)
+    }
+
+    /** Reads stored (03), pending (07) or permanent (0A) codes. Read-only. */
+    suspend fun readCodes(kind: CodeKind): List<String> {
+        val isCan = send("ATDPN").trim().lastOrNull() in listOf('6', '7', '8', '9')
+        val raw = send(kind.cmd, 10_000)
+
+        // Split into one response per ECU; multi-frame replies arrive as "0:", "1:", ... lines.
+        val responses = mutableListOf<StringBuilder>()
+        for (l in raw.lines()) {
+            val line = l.replace(" ", "").uppercase()
+            val m = Regex("^([0-9A-F]):(.*)$").matchEntire(line)
+            when {
+                m != null ->
+                    if (m.groupValues[1] == "0") responses += StringBuilder(m.groupValues[2])
+                    else responses.lastOrNull()?.append(m.groupValues[2])
+                line.length == 3 && line.all { it in "0123456789ABCDEF" } -> { /* length header */ }
+                line.startsWith(kind.prefix) -> responses += StringBuilder(line)
+            }
+        }
+
+        val codes = linkedSetOf<String>()
+        for (r in responses) {
+            var s = r.toString()
+            if (!s.startsWith(kind.prefix)) continue
+            s = s.drop(2)
+            if (isCan) s = s.drop(2) // CAN replies carry a count byte first
+            s.chunked(4).filter { it.length == 4 && it != "0000" }.forEach { decodeDtc(it)?.let(codes::add) }
+        }
+        return codes.toList()
+    }
+
+    fun decodeDtc(hex: String): String? {
+        val v = hex.toIntOrNull(16) ?: return null
+        val letter = "PCBU"[v shr 14]
+        val digit = (v shr 12) and 0x3
+        return "%c%d%03X".format(letter, digit, v and 0xFFF)
+    }
+
+    /** Data bytes of a mode-01 PID, or of a freeze-frame (mode 02, frame 0) PID. Null if the car has no answer. */
+    suspend fun readPid(pid: Int, freezeFrame: Boolean = false): ByteArray? {
+        val p = "%02X".format(pid)
+        val cmd = if (freezeFrame) "02${p}00" else "01$p${suffix()}"
+        val prefix = if (freezeFrame) "42${p}00" else "41$p"
+        val line = send(cmd).lines().map { it.replace(" ", "").uppercase() }
+            .firstOrNull { it.startsWith(prefix) } ?: return null
+        return line.drop(prefix.length).chunked(2).filter { it.length == 2 }
+            .mapNotNull { it.toIntOrNull(16)?.toByte() }.toByteArray()
+    }
+
+    /** The code that triggered the stored freeze frame, or null if there is none. */
+    suspend fun freezeFrameDtc(): String? {
+        val raw = readPid(0x02, freezeFrame = true) ?: return null
+        if (raw.size < 2) return null
+        val hex = "%02X%02X".format(raw[0].toInt() and 0xFF, raw[1].toInt() and 0xFF)
+        return if (hex == "0000") null else decodeDtc(hex)
+    }
+
+    suspend fun readVoltage(): Double? =
+        send("ATRV", 2_000).replace("V", "", ignoreCase = true).trim().toDoubleOrNull()
+
+    /** Emissions-readiness / self-test monitors from PID 0101. */
+    suspend fun readReadiness(): Readiness? {
+        val line = send("0101").lines().map { it.replace(" ", "") }
+            .firstOrNull { it.startsWith("4101") && it.length >= 12 } ?: return null
+        val b = line.substring(6, 8).toIntOrNull(16) ?: return null
+        val c = line.substring(8, 10).toIntOrNull(16) ?: return null
+        val d = line.substring(10, 12).toIntOrNull(16) ?: return null
+        val diesel = b and 0x08 != 0
+        val out = mutableListOf<Pair<String, Boolean>>()
+        val continuous = listOf("Misfire", "Fuel system", "Components")
+        for (i in 0..2) if (b and (1 shl i) != 0) out += continuous[i] to (b and (1 shl (i + 4)) == 0)
+        val names: List<String?> = if (diesel)
+            listOf("NMHC catalyst", "NOx / SCR", null, "Boost pressure", null, "Exhaust gas sensor", "Particulate filter", "EGR / VVT")
+        else
+            listOf("Catalyst", "Heated catalyst", "EVAP system", "Secondary air", "A/C refrigerant", "O2 sensor", "O2 sensor heater", "EGR")
+        for (i in 0..7) {
+            val n = names[i] ?: continue
+            if (c and (1 shl i) != 0) out += n to (d and (1 shl i) == 0)
+        }
+        return Readiness(out, diesel)
+    }
+
+    /** VIN from mode 09 (CAN multi-frame reply). Null if the car doesn't provide it. */
+    suspend fun readVin(): String? {
+        val hex = reassemble(send("0902", 8_000)).firstOrNull { it.startsWith("4902") } ?: return null
+        val text = hex.drop(4).chunked(2).mapNotNull { it.toIntOrNull(16) }
+            .map { it.toChar() }.filter { it.isLetterOrDigit() }.joinToString("")
+        return text.takeLast(17).takeIf { it.length == 17 }
+    }
+
+    /** Mode 09: the calibration ID (software identifier) the ECU reports for itself. Read-only. */
+    suspend fun readCalibrationId(): String? {
+        val hex = reassemble(send("0904", 6_000)).firstOrNull { it.startsWith("4904") } ?: return null
+        val text = hex.drop(4).chunked(2).mapNotNull { it.toIntOrNull(16) }.map { it.toChar() }
+            .filter { it.isLetterOrDigit() || it in ".-_" }.joinToString("").trim()
+        return text.ifBlank { null }
+    }
+
+    /** Mode 09: the Calibration Verification Number - a checksum of the ECU's calibration, shown as hex. */
+    suspend fun readCvn(): String? {
+        val hex = reassemble(send("0906", 6_000)).firstOrNull { it.startsWith("4906") } ?: return null
+        return hex.drop(4).uppercase().ifBlank { null }
+    }
+
+    /** Mode 09: the ECU's own name string, if it reports one. */
+    suspend fun readEcuName(): String? {
+        val hex = reassemble(send("090A", 6_000)).firstOrNull { it.startsWith("490A") } ?: return null
+        val text = hex.drop(4).chunked(2).mapNotNull { it.toIntOrNull(16) }.map { it.toChar() }
+            .filter { it.isLetterOrDigit() || it in ".-_ " }.joinToString("").trim()
+        return text.ifBlank { null }
+    }
+
+    /** One hex string per ECU reply; multi-frame replies ("0:", "1:" ... lines) are joined. */
+    private fun reassemble(raw: String): List<String> {
+        val out = mutableListOf<StringBuilder>()
+        for (l in raw.lines()) {
+            val line = l.replace(" ", "").uppercase()
+            val m = Regex("^([0-9A-F]):(.*)$").matchEntire(line)
+            when {
+                m != null ->
+                    if (m.groupValues[1] == "0") out += StringBuilder(m.groupValues[2])
+                    else out.lastOrNull()?.append(m.groupValues[2])
+                line.length == 3 && line.all { it in "0123456789ABCDEF" } -> { /* length header */ }
+                line.isNotEmpty() && line.all { it in "0123456789ABCDEF" } -> out += StringBuilder(line)
+            }
+        }
+        return out.map { it.toString() }
+    }
+
+    /** The all-systems scan only supports 11-bit CAN (protocols 6 and 8). */
+    suspend fun isCan11(): Boolean = send("ATDPN").trim().lastOrNull() in listOf('6', '8')
+
+    /**
+     * Sweeps the diagnostic address range. Any reply, even a refusal, proves a module lives there.
+     * Always restores the normal broadcast address afterwards.
+     */
+    suspend fun discoverModules(thorough: Boolean, onProgress: (Int, Int) -> Unit): List<Int> {
+        val ids = (0x7E0..0x7E7).toList() + (0x700..0x7DE).toList()
+        val found = mutableListOf<Int>()
+        try {
+            for ((i, id) in ids.withIndex()) {
+                onProgress(i, ids.size)
+                send("ATSH%03X".format(id))
+                val r = send("3E00", 1_500).replace(" ", "")
+                var hit = r.lines().any { it.startsWith("7E") || it.startsWith("7F") }
+                if (!hit && thorough) {
+                    val r2 = send("22F190", 1_500).replace(" ", "")
+                    hit = r2.lines().any { it.startsWith("62") || it.startsWith("7F") }
+                }
+                if (hit) found += id
+            }
+        } finally { withContext(NonCancellable) { runCatching { send("ATSH7DF") } } }
+        return found.sorted()
+    }
+
+    /**
+     * Fault codes of one module. Emissions modules (0x7E0-0x7E7) are first asked with the standard
+     * modes 03/07/0A; every module is then asked with UDS and, if that fails, KWP2000.
+     */
+    suspend fun readModuleDtcs(id: Int): ModuleRead {
+        val log = mutableListOf<String>()
+        suspend fun ask(cmd: String): String {
+            val r = send(cmd, 6_000)
+            log += "$cmd → ${r.replace("\n", " | ").ifBlank { "(no reply)" }}"
+            return r
+        }
+        val dtcs = mutableListOf<ModuleDtc>()
+        var answered = false
+        fun add(code: String, status: Int?, kind: String?) {
+            if (dtcs.none { it.code.substringBefore('-') == code.substringBefore('-') }) dtcs += ModuleDtc(code, status, kind)
+        }
+        try {
+            send("ATSH%03X".format(id))
+            if (id in 0x7E0..0x7E7) {
+                for (kind in CodeKind.entries) {
+                    val replies = reassemble(ask(kind.cmd)).filter { it.startsWith(kind.prefix) }
+                    if (replies.isNotEmpty()) answered = true
+                    for (r in replies) {
+                        r.drop(4).chunked(4).filter { it.length == 4 && it != "0000" }
+                            .forEach { e -> decodeDtc(e)?.let { c -> add(c, null, kind.label.lowercase()) } }
+                    }
+                }
+            }
+            for (mask in listOf("FF", "08")) {
+                var hit = false
+                for (hex in reassemble(ask("1902$mask"))) {
+                    if (!hex.startsWith("5902")) continue
+                    hit = true; answered = true
+                    hex.drop(6).chunked(8).filter { it.length == 8 && it != "00000000" }.forEach { e ->
+                        val base = decodeDtc(e.substring(0, 4)) ?: return@forEach
+                        val ftb = e.substring(4, 6)
+                        add(if (ftb == "00") base else "$base-$ftb", e.substring(6, 8).toIntOrNull(16), null)
+                    }
+                }
+                if (hit) break
+            }
+            if (!answered) {
+                for (hex in reassemble(ask("1800FF00"))) {
+                    if (!hex.startsWith("58")) continue
+                    answered = true
+                    hex.drop(4).chunked(6).filter { it.length == 6 && it != "000000" }
+                        .forEach { e -> decodeDtc(e.substring(0, 4))?.let { c -> add(c, null, null) } }
+                }
+            }
+        } finally { withContext(NonCancellable) { runCatching { send("ATSH7DF") } } }
+        return ModuleRead(if (answered) dtcs else null, log)
+    }
+}

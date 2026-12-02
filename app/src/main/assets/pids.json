@@ -1,0 +1,781 @@
+[
+  {
+    "pid": "03",
+    "name": "Fuel system status",
+    "unit": "",
+    "bytes": 2,
+    "formula": "A",
+    "enum": {
+      "0": "Off",
+      "1": "Open loop (cold)",
+      "2": "Closed loop",
+      "4": "Open loop (load)",
+      "8": "Open loop (fault)",
+      "16": "Closed loop (fault)"
+    }
+  },
+  {
+    "pid": "04",
+    "name": "Engine load",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255",
+    "normal": {
+      "off": [
+        0,
+        5
+      ],
+      "idle": [
+        5,
+        45
+      ]
+    }
+  },
+  {
+    "pid": "05",
+    "name": "Coolant temp",
+    "unit": "\u00b0C",
+    "bytes": 1,
+    "formula": "A-40",
+    "normal": {
+      "all": [
+        null,
+        105
+      ]
+    }
+  },
+  {
+    "pid": "06",
+    "name": "Short fuel trim B1",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "(A-128)*100/128",
+    "normal": {
+      "idle_petrol": [
+        -10,
+        10
+      ],
+      "driving_petrol": [
+        -10,
+        10
+      ]
+    }
+  },
+  {
+    "pid": "07",
+    "name": "Long fuel trim B1",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "(A-128)*100/128",
+    "normal": {
+      "idle_petrol": [
+        -10,
+        10
+      ],
+      "driving_petrol": [
+        -10,
+        10
+      ]
+    }
+  },
+  {
+    "pid": "08",
+    "name": "Short fuel trim B2",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "(A-128)*100/128",
+    "normal": {
+      "idle_petrol": [
+        -10,
+        10
+      ],
+      "driving_petrol": [
+        -10,
+        10
+      ]
+    }
+  },
+  {
+    "pid": "09",
+    "name": "Long fuel trim B2",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "(A-128)*100/128",
+    "normal": {
+      "idle_petrol": [
+        -10,
+        10
+      ],
+      "driving_petrol": [
+        -10,
+        10
+      ]
+    }
+  },
+  {
+    "pid": "0A",
+    "name": "Fuel pressure",
+    "unit": "kPa",
+    "bytes": 1,
+    "formula": "A*3"
+  },
+  {
+    "pid": "0B",
+    "name": "Manifold pressure (MAP)",
+    "unit": "kPa",
+    "bytes": 1,
+    "formula": "A",
+    "normal": {
+      "off": [
+        85,
+        105
+      ],
+      "idle_petrol": [
+        20,
+        60
+      ],
+      "idle_diesel": [
+        85,
+        130
+      ],
+      "idle": [
+        20,
+        130
+      ]
+    }
+  },
+  {
+    "pid": "0C",
+    "name": "RPM",
+    "unit": "rpm",
+    "bytes": 2,
+    "formula": "(256*A+B)/4",
+    "normal": {
+      "idle_petrol": [
+        500,
+        1300
+      ],
+      "idle_diesel": [
+        600,
+        1300
+      ],
+      "idle": [
+        500,
+        1300
+      ]
+    }
+  },
+  {
+    "pid": "0D",
+    "name": "Speed",
+    "unit": "km/h",
+    "bytes": 1,
+    "formula": "A"
+  },
+  {
+    "pid": "0E",
+    "name": "Timing advance",
+    "unit": "\u00b0",
+    "bytes": 1,
+    "formula": "A/2-64"
+  },
+  {
+    "pid": "0F",
+    "name": "Intake air temp",
+    "unit": "\u00b0C",
+    "bytes": 1,
+    "formula": "A-40",
+    "normal": {
+      "all": [
+        null,
+        80
+      ]
+    }
+  },
+  {
+    "pid": "10",
+    "name": "Air flow (MAF)",
+    "unit": "g/s",
+    "bytes": 2,
+    "formula": "(256*A+B)/100",
+    "normal": {
+      "off": [
+        null,
+        3
+      ],
+      "idle_petrol": [
+        1,
+        12
+      ],
+      "idle_diesel": [
+        3,
+        30
+      ],
+      "idle": [
+        1,
+        30
+      ]
+    }
+  },
+  {
+    "pid": "11",
+    "name": "Throttle",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255",
+    "normal": {
+      "off": [
+        null,
+        25
+      ]
+    }
+  },
+  {
+    "pid": "14",
+    "name": "O2 sensor B1S1 voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "A/200"
+  },
+  {
+    "pid": "15",
+    "name": "O2 sensor B1S2 voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "A/200"
+  },
+  {
+    "pid": "16",
+    "name": "O2 sensor B1S3 voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "A/200"
+  },
+  {
+    "pid": "17",
+    "name": "O2 sensor B1S4 voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "A/200"
+  },
+  {
+    "pid": "18",
+    "name": "O2 sensor B2S1 voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "A/200"
+  },
+  {
+    "pid": "19",
+    "name": "O2 sensor B2S2 voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "A/200"
+  },
+  {
+    "pid": "1A",
+    "name": "O2 sensor B2S3 voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "A/200"
+  },
+  {
+    "pid": "1B",
+    "name": "O2 sensor B2S4 voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "A/200"
+  },
+  {
+    "pid": "1F",
+    "name": "Run time since engine start",
+    "unit": "s",
+    "bytes": 2,
+    "formula": "256*A+B"
+  },
+  {
+    "pid": "21",
+    "name": "Distance, warning light on",
+    "unit": "km",
+    "bytes": 2,
+    "formula": "256*A+B",
+    "normal": {
+      "all": [
+        0,
+        0
+      ]
+    }
+  },
+  {
+    "pid": "22",
+    "name": "Fuel rail pressure (vacuum ref.)",
+    "unit": "kPa",
+    "bytes": 2,
+    "formula": "(256*A+B)*0.079"
+  },
+  {
+    "pid": "23",
+    "name": "Fuel rail pressure",
+    "unit": "kPa",
+    "bytes": 2,
+    "formula": "(256*A+B)*10",
+    "normal": {
+      "idle_diesel": [
+        20000,
+        70000
+      ],
+      "idle_petrol": [
+        3000,
+        20000
+      ]
+    }
+  },
+  {
+    "pid": "24",
+    "name": "O2 sensor B1S1 lambda",
+    "unit": "",
+    "bytes": 4,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "25",
+    "name": "O2 sensor B1S2 lambda",
+    "unit": "",
+    "bytes": 4,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "26",
+    "name": "O2 sensor B1S3 lambda",
+    "unit": "",
+    "bytes": 4,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "27",
+    "name": "O2 sensor B1S4 lambda",
+    "unit": "",
+    "bytes": 4,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "28",
+    "name": "O2 sensor B2S1 lambda",
+    "unit": "",
+    "bytes": 4,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "29",
+    "name": "O2 sensor B2S2 lambda",
+    "unit": "",
+    "bytes": 4,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "2A",
+    "name": "O2 sensor B2S3 lambda",
+    "unit": "",
+    "bytes": 4,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "2B",
+    "name": "O2 sensor B2S4 lambda",
+    "unit": "",
+    "bytes": 4,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "2C",
+    "name": "Commanded EGR",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "2D",
+    "name": "EGR error",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "(A-128)*100/128"
+  },
+  {
+    "pid": "2E",
+    "name": "Commanded EVAP purge",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "2F",
+    "name": "Fuel level",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "30",
+    "name": "Warm-ups since codes cleared",
+    "unit": "",
+    "bytes": 1,
+    "formula": "A"
+  },
+  {
+    "pid": "31",
+    "name": "Distance since codes cleared",
+    "unit": "km",
+    "bytes": 2,
+    "formula": "256*A+B"
+  },
+  {
+    "pid": "33",
+    "name": "Barometric pressure",
+    "unit": "kPa",
+    "bytes": 1,
+    "formula": "A",
+    "normal": {
+      "all": [
+        75,
+        105
+      ]
+    }
+  },
+  {
+    "pid": "3C",
+    "name": "Catalyst temp B1S1",
+    "unit": "\u00b0C",
+    "bytes": 2,
+    "formula": "(256*A+B)/10-40"
+  },
+  {
+    "pid": "3D",
+    "name": "Catalyst temp B2S1",
+    "unit": "\u00b0C",
+    "bytes": 2,
+    "formula": "(256*A+B)/10-40"
+  },
+  {
+    "pid": "3E",
+    "name": "Catalyst temp B1S2",
+    "unit": "\u00b0C",
+    "bytes": 2,
+    "formula": "(256*A+B)/10-40"
+  },
+  {
+    "pid": "3F",
+    "name": "Catalyst temp B2S2",
+    "unit": "\u00b0C",
+    "bytes": 2,
+    "formula": "(256*A+B)/10-40"
+  },
+  {
+    "pid": "42",
+    "name": "Module voltage",
+    "unit": "V",
+    "bytes": 2,
+    "formula": "(256*A+B)/1000",
+    "normal": {
+      "off": [
+        11.8,
+        13.0
+      ],
+      "idle": [
+        13.2,
+        14.8
+      ],
+      "driving": [
+        13.2,
+        14.8
+      ]
+    }
+  },
+  {
+    "pid": "43",
+    "name": "Absolute load",
+    "unit": "%",
+    "bytes": 2,
+    "formula": "(256*A+B)*100/255"
+  },
+  {
+    "pid": "44",
+    "name": "Commanded air-fuel ratio (lambda)",
+    "unit": "",
+    "bytes": 2,
+    "formula": "(256*A+B)*2/65536"
+  },
+  {
+    "pid": "45",
+    "name": "Relative throttle position",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "46",
+    "name": "Ambient air temp",
+    "unit": "\u00b0C",
+    "bytes": 1,
+    "formula": "A-40"
+  },
+  {
+    "pid": "47",
+    "name": "Throttle position B",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "49",
+    "name": "Accelerator pedal D",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255",
+    "normal": {
+      "off": [
+        null,
+        25
+      ]
+    }
+  },
+  {
+    "pid": "4A",
+    "name": "Accelerator pedal E",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255",
+    "normal": {
+      "off": [
+        null,
+        25
+      ]
+    }
+  },
+  {
+    "pid": "4B",
+    "name": "Accelerator pedal F",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255",
+    "normal": {
+      "off": [
+        null,
+        25
+      ]
+    }
+  },
+  {
+    "pid": "4C",
+    "name": "Commanded throttle actuator",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "4D",
+    "name": "Time with warning light on",
+    "unit": "min",
+    "bytes": 2,
+    "formula": "256*A+B"
+  },
+  {
+    "pid": "4E",
+    "name": "Time since codes cleared",
+    "unit": "min",
+    "bytes": 2,
+    "formula": "256*A+B"
+  },
+  {
+    "pid": "51",
+    "name": "Fuel type",
+    "unit": "",
+    "bytes": 1,
+    "formula": "A",
+    "enum": {
+      "1": "Petrol",
+      "2": "Methanol",
+      "3": "Ethanol",
+      "4": "Diesel",
+      "5": "LPG",
+      "6": "CNG",
+      "7": "Propane",
+      "8": "Electric"
+    }
+  },
+  {
+    "pid": "52",
+    "name": "Ethanol fuel",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "53",
+    "name": "Evap vapor pressure (absolute)",
+    "unit": "kPa",
+    "bytes": 2,
+    "formula": "(256*A+B)/200"
+  },
+  {
+    "pid": "55",
+    "name": "Secondary O2 trim short B1",
+    "unit": "%",
+    "bytes": 2,
+    "formula": "(A-128)*100/128"
+  },
+  {
+    "pid": "56",
+    "name": "Secondary O2 trim long B1",
+    "unit": "%",
+    "bytes": 2,
+    "formula": "(A-128)*100/128"
+  },
+  {
+    "pid": "57",
+    "name": "Secondary O2 trim short B2",
+    "unit": "%",
+    "bytes": 2,
+    "formula": "(A-128)*100/128"
+  },
+  {
+    "pid": "58",
+    "name": "Secondary O2 trim long B2",
+    "unit": "%",
+    "bytes": 2,
+    "formula": "(A-128)*100/128"
+  },
+  {
+    "pid": "59",
+    "name": "Fuel rail pressure (absolute)",
+    "unit": "kPa",
+    "bytes": 2,
+    "formula": "(256*A+B)*10",
+    "normal": {
+      "idle_diesel": [
+        20000,
+        70000
+      ],
+      "idle_petrol": [
+        3000,
+        20000
+      ]
+    }
+  },
+  {
+    "pid": "5A",
+    "name": "Relative accelerator pedal",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "5B",
+    "name": "Hybrid battery remaining",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A*100/255"
+  },
+  {
+    "pid": "5C",
+    "name": "Oil temp",
+    "unit": "\u00b0C",
+    "bytes": 1,
+    "formula": "A-40",
+    "normal": {
+      "all": [
+        null,
+        130
+      ]
+    }
+  },
+  {
+    "pid": "5D",
+    "name": "Fuel injection timing",
+    "unit": "\u00b0",
+    "bytes": 2,
+    "formula": "(256*A+B)/128-210"
+  },
+  {
+    "pid": "5E",
+    "name": "Engine fuel rate",
+    "unit": "L/h",
+    "bytes": 2,
+    "formula": "(256*A+B)/20"
+  },
+  {
+    "pid": "61",
+    "name": "Driver's demand torque",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A-125"
+  },
+  {
+    "pid": "62",
+    "name": "Actual engine torque",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A-125"
+  },
+  {
+    "pid": "63",
+    "name": "Engine reference torque",
+    "unit": "Nm",
+    "bytes": 2,
+    "formula": "256*A+B"
+  },
+  {
+    "pid": "84",
+    "name": "Manifold surface temp",
+    "unit": "\u00b0C",
+    "bytes": 1,
+    "formula": "A-40"
+  },
+  {
+    "pid": "8E",
+    "name": "Engine friction torque",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A-125"
+  },
+  {
+    "pid": "A2",
+    "name": "Cylinder fuel rate",
+    "unit": "mg/stroke",
+    "bytes": 2,
+    "formula": "(256*A+B)/32"
+  },
+  {
+    "pid": "A6",
+    "name": "Odometer",
+    "unit": "km",
+    "bytes": 4,
+    "formula": "(A*16777216+B*65536+C*256+D)/10"
+  },
+  {
+    "pid": "12",
+    "name": "Commanded secondary air status",
+    "unit": "",
+    "bytes": 1,
+    "formula": "A",
+    "enum": {
+      "1": "Upstream of catalytic converter",
+      "2": "Downstream of catalytic converter",
+      "4": "From the outside atmosphere or off",
+      "8": "Pump commanded on for diagnostics"
+    }
+  },
+  {
+    "pid": "50",
+    "name": "Max MAF air flow rate",
+    "unit": "g/s",
+    "bytes": 1,
+    "formula": "A*10"
+  },
+  {
+    "pid": "54",
+    "name": "Evap system vapor pressure (alt.)",
+    "unit": "Pa",
+    "bytes": 2,
+    "formula": "A*256+B-32767"
+  }
+]

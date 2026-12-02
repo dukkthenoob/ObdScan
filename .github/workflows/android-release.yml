@@ -1,0 +1,57 @@
+name: Release APK
+
+# Builds the app and attaches the APK to a GitHub Release whenever you push a
+# version tag, e.g.:
+#   git tag v0.1.0 && git push origin v0.1.0
+# The release then shows up on the repo's "Releases" page as a normal download
+# link, the same way most open-source Android apps distribute builds outside
+# the Play Store.
+#
+# This still produces a *debug-signed* APK (Android requires every APK to be
+# signed, and a debug key lets anyone install it after enabling "install from
+# unknown sources" - it just isn't eligible for the Play Store). To switch to
+# a real release signature later: generate a keystore, add its contents and
+# passwords as repo secrets, and add a signingConfig to app/build.gradle.kts
+# that reads them - ask for help with that step when you're ready for it.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required SDK platform and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK for the release
+        run: cp app/build/outputs/apk/debug/app-debug.apk ObdScan-${{ github.ref_name }}.apk
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ObdScan-${{ github.ref_name }}.apk
+          generate_release_notes: true
