@@ -85,6 +85,16 @@ class Formula(private val src: String) {
                 Fn { n }
             }
             c in 'A'..'D' -> { pos++; val i = c - 'A'; Fn { v -> v[i] } }
+            // S = the first two bytes (A,B) read as a signed 16-bit (two's complement) value.
+            // A few PIDs (evap vapor pressure) are defined this way rather than as a plain offset,
+            // which plain arithmetic on A/B alone can't express.
+            c == 'S' -> {
+                pos++
+                Fn { v ->
+                    val raw = (v[0].toInt() and 0xFF) * 256 + (v[1].toInt() and 0xFF)
+                    (if (raw > 32767) raw - 65536 else raw).toDouble()
+                }
+            }
             else -> error("Unexpected '$c' in formula: $src")
         }
     }

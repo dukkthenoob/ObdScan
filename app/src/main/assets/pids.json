@@ -776,6 +776,118 @@
     "name": "Evap system vapor pressure (alt.)",
     "unit": "Pa",
     "bytes": 2,
-    "formula": "A*256+B-32767"
+    "formula": "S"
+  },
+  {
+    "pid": "32",
+    "name": "Evap system vapor pressure",
+    "unit": "Pa",
+    "bytes": 2,
+    "formula": "S/4"
+  },
+  {
+    "pid": "34",
+    "name": "O2 sensor B1S1 current",
+    "unit": "mA",
+    "bytes": 4,
+    "formula": "(256*C+D)/256-128"
+  },
+  {
+    "pid": "35",
+    "name": "O2 sensor B1S2 current",
+    "unit": "mA",
+    "bytes": 4,
+    "formula": "(256*C+D)/256-128"
+  },
+  {
+    "pid": "36",
+    "name": "O2 sensor B1S3 current",
+    "unit": "mA",
+    "bytes": 4,
+    "formula": "(256*C+D)/256-128"
+  },
+  {
+    "pid": "37",
+    "name": "O2 sensor B1S4 current",
+    "unit": "mA",
+    "bytes": 4,
+    "formula": "(256*C+D)/256-128"
+  },
+  {
+    "pid": "38",
+    "name": "O2 sensor B2S1 current",
+    "unit": "mA",
+    "bytes": 4,
+    "formula": "(256*C+D)/256-128"
+  },
+  {
+    "pid": "39",
+    "name": "O2 sensor B2S2 current",
+    "unit": "mA",
+    "bytes": 4,
+    "formula": "(256*C+D)/256-128"
+  },
+  {
+    "pid": "3A",
+    "name": "O2 sensor B2S3 current",
+    "unit": "mA",
+    "bytes": 4,
+    "formula": "(256*C+D)/256-128"
+  },
+  {
+    "pid": "3B",
+    "name": "O2 sensor B2S4 current",
+    "unit": "mA",
+    "bytes": 4,
+    "formula": "(256*C+D)/256-128"
+  },
+  {
+    "pid": "4F",
+    "name": "Max MAP (from Mode 01 04F)",
+    "unit": "kPa",
+    "bytes": 4,
+    "formula": "D*10"
+  },
+  {
+    "pid": "67",
+    "name": "Coolant temp sensor 1",
+    "unit": "°C",
+    "bytes": 3,
+    "formula": "B-40"
+  },
+  {
+    "pid": "68",
+    "name": "Intake air temp sensor 1",
+    "unit": "°C",
+    "bytes": 3,
+    "formula": "B-40"
+  },
+  {
+    "pid": "7C",
+    "name": "Diesel particulate filter temp",
+    "unit": "°C",
+    "bytes": 2,
+    "formula": "(256*A+B)/10-40"
+  },
+  {
+    "pid": "9B",
+    "name": "Diesel exhaust fluid level",
+    "unit": "%",
+    "bytes": 4,
+    "formula": "D*100/255"
+  },
+  {
+    "pid": "A4",
+    "name": "Transmission actual gear",
+    "unit": "ratio",
+    "bytes": 4,
+    "formula": "(256*C+D)/1000"
+  },
+  {
+    "pid": "A5",
+    "name": "Commanded diesel exhaust fluid dosing",
+    "unit": "%",
+    "bytes": 4,
+    "formula": "B/2"
   }
 ]
