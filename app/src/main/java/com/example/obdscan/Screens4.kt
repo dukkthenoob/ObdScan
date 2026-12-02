@@ -332,6 +332,7 @@ fun PidListPage(vm: ObdViewModel) {
                     Text(
                         if (isSupported) "✓" else "—", Modifier.weight(0.2f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
                         color = if (isSupported) okColor else muted,
                     )
                 }

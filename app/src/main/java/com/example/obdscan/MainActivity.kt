@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.obdscan.demo.DemoScenario
 import com.example.obdscan.obd.CodeInfo
@@ -502,6 +503,7 @@ fun LivePage(vm: ObdViewModel) {
                         Text(
                             when (r.status) { Status.OK -> "✓"; Status.CHECK -> "!"; Status.NONE -> "" },
                             Modifier.weight(0.10f), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
                             color = if (r.status == Status.OK) ok else MaterialTheme.colorScheme.error,
                         )
                         Box(Modifier.weight(0.20f), contentAlignment = Alignment.Center) {
@@ -509,7 +511,7 @@ fun LivePage(vm: ObdViewModel) {
                                 Checkbox(
                                     checked = r.pid in vm.graphPids,
                                     onCheckedChange = { vm.toggleGraph(r.pid) },
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(44.dp),
                                 )
                             }
                         }

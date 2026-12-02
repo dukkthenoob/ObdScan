@@ -42,6 +42,7 @@ fun FindingRow(label: String, value: String, ok: Boolean?, note: String = "") {
             Text(
                 when (ok) { true -> "✓"; false -> "!"; null -> "" },
                 Modifier.weight(0.12f), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium,
                 color = if (ok == true) okColor() else MaterialTheme.colorScheme.error,
             )
         }
@@ -371,7 +372,10 @@ fun TopBar(vm: ObdViewModel) {
                     if (vm.demo != null) "Demo mode" else "Connected",
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(vm.deviceName, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    vm.deviceName, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
             }
             OutlinedButton(onClick = { vm.disconnect() }) { Text(if (vm.demo != null) "Exit demo" else "Disconnect") }
         }
