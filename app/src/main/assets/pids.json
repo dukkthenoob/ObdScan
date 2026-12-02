@@ -889,5 +889,54 @@
     "unit": "%",
     "bytes": 4,
     "formula": "B/2"
+  },
+  {
+    "pid": "64",
+    "name": "Engine percent torque",
+    "unit": "%",
+    "bytes": 1,
+    "formula": "A-125"
+  },
+  {
+    "pid": "66",
+    "name": "Mass air flow (sensor A)",
+    "unit": "g/s",
+    "bytes": 3,
+    "formula": "(256*B+C)/32"
+  },
+  {
+    "pid": "70",
+    "name": "Boost pressure control (sensor 1)",
+    "unit": "kPa",
+    "bytes": 5,
+    "formula": "(256*D+E)*0.03125"
+  },
+  {
+    "pid": "78",
+    "name": "EGT bank 1 sensor 1",
+    "unit": "°C",
+    "bytes": 3,
+    "formula": "(256*B+C)/10-40"
+  },
+  {
+    "pid": "79",
+    "name": "EGT bank 2 sensor 1",
+    "unit": "°C",
+    "bytes": 3,
+    "formula": "(256*B+C)/10-40"
+  },
+  {
+    "pid": "7F",
+    "name": "Engine run time (total)",
+    "unit": "s",
+    "bytes": 5,
+    "formula": "B*16777216+C*65536+D*256+E"
+  },
+  {
+    "pid": "85",
+    "name": "NOx reagent tank level",
+    "unit": "%",
+    "bytes": 6,
+    "formula": "F*100/255"
   }
 ]

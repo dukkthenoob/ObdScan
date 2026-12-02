@@ -30,13 +30,16 @@ data class Range(val lo: Double?, val hi: Double?) {
 
 private fun interface Fn { fun at(v: DoubleArray): Double }
 
-/** Tiny formula reader for the table in pids.json: numbers, A-D (data bytes), + - * / and brackets. */
+/** Tiny formula reader for the table in pids.json: numbers, A-J (data bytes 1-10), + - * / and brackets. */
 class Formula(private val src: String) {
     private var pos = 0
     private val root: Fn = parseExpr()
 
-    fun eval(a: Int, b: Int, c: Int, d: Int): Double =
-        root.at(doubleArrayOf(a.toDouble(), b.toDouble(), c.toDouble(), d.toDouble()))
+    /** raw must already be the unsigned 0-255 value of each response byte, in order. */
+    fun eval(raw: IntArray): Double {
+        val v = DoubleArray(10) { i -> if (i < raw.size) raw[i].toDouble() else 0.0 }
+        return root.at(v)
+    }
 
     private fun peek(): Char? {
         while (pos < src.length && src[pos] == ' ') pos++
@@ -84,7 +87,7 @@ class Formula(private val src: String) {
                 val n = src.substring(start, pos).toDouble()
                 Fn { n }
             }
-            c in 'A'..'D' -> { pos++; val i = c - 'A'; Fn { v -> v[i] } }
+            c in 'A'..'J' -> { pos++; val i = c - 'A'; Fn { v -> v[i] } }
             // S = the first two bytes (A,B) read as a signed 16-bit (two's complement) value.
             // A few PIDs (evap vapor pressure) are defined this way rather than as a plain offset,
             // which plain arithmetic on A/B alone can't express.
@@ -111,8 +114,7 @@ class PidDef(
 ) {
     fun value(raw: ByteArray): Double? {
         if (raw.size < bytes) return null
-        fun b(i: Int) = if (i < raw.size) raw[i].toInt() and 0xFF else 0
-        return formula.eval(b(0), b(1), b(2), b(3))
+        return formula.eval(IntArray(raw.size) { i -> raw[i].toInt() and 0xFF })
     }
 
     fun display(v: Double): String = enumMap?.get(v.toInt()) ?: "${fmt(v)} $unit".trim()
