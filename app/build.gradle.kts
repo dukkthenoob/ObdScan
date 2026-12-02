@@ -10,8 +10,27 @@ android {
         applicationId = "com.example.obdscan"
         minSdk = 33   // personal app for a current phone: lets us use the modern BLE API only
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.1.1"
+    }
+    // A fixed debug key, checked into the repo, so every build - whether made by GitHub Actions
+    // or a local Android Studio - signs with the SAME certificate. Without this, each machine (and
+    // each CI run) generates its own random debug key, and Android refuses to install a new build
+    // as an "update" over an old one signed differently - it has to be uninstalled first every time.
+    // This is a non-secret debug-only key (Android's own default "androiddebugkey" convention); it's
+    // never used for a Play Store release, only for installing your own builds on your own phone.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
