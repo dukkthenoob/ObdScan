@@ -74,7 +74,7 @@ fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-enum class Overlay { HISTORY, WATCHLIST }
+enum class Overlay { HISTORY, WATCHLIST, UPDATES }
 
 @Composable
 fun Root(vm: ObdViewModel) {
@@ -94,10 +94,14 @@ fun Root(vm: ObdViewModel) {
 fun OverlayScreen(vm: ObdViewModel, which: Overlay, onBack: () -> Unit) {
     BackHandler { onBack() }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        BackRow(if (which == Overlay.HISTORY) "Scan history" else "Watchlist", onBack)
+        BackRow(
+            when (which) { Overlay.HISTORY -> "Scan history"; Overlay.WATCHLIST -> "Watchlist"; Overlay.UPDATES -> "App updates" },
+            onBack,
+        )
         when (which) {
             Overlay.HISTORY -> HistoryPage(vm)
             Overlay.WATCHLIST -> WatchlistPage(vm)
+            Overlay.UPDATES -> UpdatesPage()
         }
     }
 }
@@ -145,6 +149,11 @@ fun ConnectScreen(vm: ObdViewModel, onOpen: (Overlay) -> Unit) {
                 NavigationDrawerItem(
                     label = { Text("Watchlist") }, selected = false,
                     onClick = { scope.launch { drawerState.close() }; onOpen(Overlay.WATCHLIST) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text("App updates") }, selected = false,
+                    onClick = { scope.launch { drawerState.close() }; onOpen(Overlay.UPDATES) },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))

@@ -144,14 +144,17 @@ fun OverviewPage(vm: ObdViewModel) {
 
 // ---------------------------------------------------------------- Tools
 
-enum class Tool { SYSTEMS, BATTERY, REPORT, HISTORY, WATCHLIST, MODE06, VEHICLE, EXTENDED, UPDATES }
+enum class Tool { SYSTEMS, BATTERY, REPORT, HISTORY, WATCHLIST, MODE06, VEHICLE, EXTENDED }
 
 @Composable
 fun ToolsHost(vm: ObdViewModel) {
     var tool by rememberSaveable { mutableStateOf<Tool?>(null) }
     BackHandler(enabled = tool != null) { tool = null }
     when (tool) {
-        null -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        null -> Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             if (vm.caps?.systemsScan != false) ToolCard("All systems scan", "Find the car's control modules and read their fault codes.") { tool = Tool.SYSTEMS }
             ToolCard("Battery & charging test", "Check resting voltage, the dip while starting, and charging voltage.") { tool = Tool.BATTERY }
             ToolCard("Report for Claude", "Build a summary of this scan and send it to the Claude app to help work out what to check.") { tool = Tool.REPORT }
@@ -160,7 +163,6 @@ fun ToolsHost(vm: ObdViewModel) {
             if (vm.caps?.mode06 == true) ToolCard("Self-test results (Mode 06)", "The car's own emissions-related self-test results with pass or fail.") { tool = Tool.MODE06 }
             ToolCard("Vehicle check", "Clues about recent resets or odometer changes, and how this car's mileage compares with earlier scans.") { tool = Tool.VEHICLE }
             ToolCard("Vehicle-specific data", "Find your exact make and model to unlock extra read-only readings beyond the generic standard, where available.") { tool = Tool.EXTENDED }
-            ToolCard("App updates", "Check now for a newer version of this app, or see what's installed.") { tool = Tool.UPDATES }
         }
         Tool.SYSTEMS -> Column(Modifier.fillMaxSize()) { BackRow("All systems scan") { tool = null }; SystemsPage(vm) }
         Tool.BATTERY -> Column(Modifier.fillMaxSize()) { BackRow("Battery & charging test") { tool = null }; BatteryPage(vm) }
@@ -170,7 +172,6 @@ fun ToolsHost(vm: ObdViewModel) {
         Tool.MODE06 -> Column(Modifier.fillMaxSize()) { BackRow("Self-test results") { tool = null }; Mode06Page(vm) }
         Tool.VEHICLE -> Column(Modifier.fillMaxSize()) { BackRow("Vehicle check") { tool = null }; VehicleCheckPage(vm) }
         Tool.EXTENDED -> Column(Modifier.fillMaxSize()) { BackRow("Vehicle-specific data") { tool = null }; VehicleProfilePage(vm) }
-        Tool.UPDATES -> Column(Modifier.fillMaxSize()) { BackRow("App updates") { tool = null }; UpdatesPage() }
     }
 }
 
