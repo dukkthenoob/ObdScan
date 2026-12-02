@@ -1,5 +1,7 @@
 package com.example.obdscan
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -7,10 +9,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.obdscan.obd.UpdateCheck
 import com.example.obdscan.obd.midName
 import com.example.obdscan.obd.tidName
 import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- Self-test results (Mode 06)
 
@@ -196,5 +201,72 @@ fun VehicleProfilePage(vm: ObdViewModel) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+// ---------------------------------------------------------------- App updates
+
+@Composable
+fun UpdatesPage() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<UpdateCheck.Update?>(null) }
+    var checked by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    fun check() {
+        checking = true; failed = false; checked = false
+        scope.launch {
+            val r = UpdateCheck.latest()
+            checking = false; checked = true
+            if (r == null) failed = true else result = r
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Installed version", style = MaterialTheme.typography.titleMedium)
+                Text(BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        val update = result
+        if (checked && !failed) {
+            val newer = update != null && UpdateCheck.isNewer(update.tag, BuildConfig.VERSION_NAME)
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (newer) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                ),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (newer) "${update!!.tag} is available" else "You're up to date",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (newer) {
+                        Button(onClick = {
+                            val url = update!!.apkUrl ?: update.htmlUrl
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }) { Text("Open and install") }
+                    }
+                }
+            }
+        }
+        if (failed) Text("Couldn't check for an update - check your internet connection and try again.", color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = { check() }, enabled = !checking) {
+            Text(if (checking) "Checking…" else "Check now")
+        }
+        Text(
+            "The app also checks once a day in the background and shows a notification if there's something new, " +
+                "so you don't have to remember to look. This only reads the repository's public release list on " +
+                "GitHub - nothing is downloaded or installed without you tapping to do it.",
+            style = MaterialTheme.typography.bodySmall, color = muted,
+        )
     }
 }
