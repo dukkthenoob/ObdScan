@@ -72,7 +72,7 @@ fun tidName(mid: Int, tid: Int): String? = when {
 }
 
 /** Self-test monitors: name to "complete?" (only monitors the car supports are listed). */
-data class Readiness(val monitors: List<Pair<String, Boolean>>, val diesel: Boolean)
+data class Readiness(val monitors: List<Pair<String, Boolean>>, val diesel: Boolean, val rawReply: String = "")
 
 /** A fault code read from one control module. status is the UDS status byte when available. */
 data class ModuleDtc(val code: String, val status: Int?, val kind: String? = null)
@@ -312,7 +312,7 @@ class ObdSession(private val transport: ObdTransport) {
             val n = names[i] ?: continue
             if (c and (1 shl i) != 0) out += n to (d and (1 shl i) == 0)
         }
-        return Readiness(out, diesel)
+        return Readiness(out, diesel, line)
     }
 
     /** VIN from mode 09 (CAN multi-frame reply). Null if the car doesn't provide it. */

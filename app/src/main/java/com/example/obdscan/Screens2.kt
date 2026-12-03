@@ -133,7 +133,10 @@ fun OverviewPage(vm: ObdViewModel) {
                 FindingRow("Connection", c.protocol, null)
                 FindingRow("Live readings", "${c.liveCount} supported", null)
                 FindingRow("Self-test results", if (c.mode06) "available" else "not available", null)
-                FindingRow("Fuel type", when (vm.fuelType) { FuelType.DIESEL -> "diesel"; FuelType.PETROL -> "petrol"; FuelType.UNKNOWN -> "unknown" }, null)
+                FindingRow(
+                    "Fuel type", when (vm.fuelType) { FuelType.DIESEL -> "diesel"; FuelType.PETROL -> "petrol"; FuelType.UNKNOWN -> "unknown" }, null,
+                    "From the car's own ignition-type flag (PID 0101): ${ov?.readiness?.rawReply ?: "no reply"}",
+                )
                 ov?.calibrationId?.let { FindingRow("Calibration ID", it, null, "The ECU's own software identifier.") }
                 ov?.cvn?.let { FindingRow("Calibration checksum (CVN)", it, null) }
                 ov?.ecuName?.let { FindingRow("ECU name", it, null) }
