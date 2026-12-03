@@ -348,18 +348,39 @@ class ObdSession(private val transport: ObdTransport) {
     /** One hex string per ECU reply; multi-frame replies ("0:", "1:" ... lines) are joined. */
     private fun reassemble(raw: String): List<String> {
         val out = mutableListOf<StringBuilder>()
+        // When the adapter's CAN Auto Formatting is on (the common default - ours never turns it
+        // off), a multi-frame reply isn't shown with "0:", "1:"... frame numbers; it's a 3-hex-digit
+        // byte-count line followed by the already-reassembled data, which the adapter still prints
+        // wrapped across several display lines. We have to keep appending to the SAME message until
+        // we've collected that many bytes, or every wrapped line gets mistaken for its own reply
+        // (which truncates anything longer than one line - e.g. a 17-char VIN - to just its first
+        // few characters).
+        var pendingHexChars = 0
         for (l in raw.lines()) {
             val line = l.replace(" ", "").uppercase()
+            if (line.isEmpty()) continue
             val m = Regex("^([0-9A-F]):(.*)$").matchEntire(line)
             when {
-                m != null ->
+                m != null -> {
+                    // CAN Auto Formatting off: frame-numbered manual reassembly.
                     if (m.groupValues[1] == "0") out += StringBuilder(m.groupValues[2])
                     else out.lastOrNull()?.append(m.groupValues[2])
-                line.length == 3 && line.all { it in "0123456789ABCDEF" } -> { /* length header */ }
-                line.isNotEmpty() && line.all { it in "0123456789ABCDEF" } -> out += StringBuilder(line)
+                    pendingHexChars = 0
+                }
+                pendingHexChars > 0 && line.all { it in "0123456789ABCDEF" } -> {
+                    // Continuation of the multi-line reply the byte-count header announced.
+                    out.lastOrNull()?.append(line)
+                    pendingHexChars -= line.length
+                }
+                line.length == 3 && line.all { it in "0123456789ABCDEF" } -> {
+                    // Byte-count header for a multi-line (CAN Auto Formatting on) reply.
+                    pendingHexChars = (line.toIntOrNull(16) ?: 0) * 2
+                    out += StringBuilder()
+                }
+                line.all { it in "0123456789ABCDEF" } -> out += StringBuilder(line)
             }
         }
-        return out.map { it.toString() }
+        return out.map { it.toString() }.filter { it.isNotEmpty() }
     }
 
     /** The all-systems scan only supports 11-bit CAN (protocols 6 and 8). */
