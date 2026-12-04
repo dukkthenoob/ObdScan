@@ -29,6 +29,8 @@ data class CodeInfo(
     val emissions: Boolean?,
     val limpMode: Boolean?,
     val related: List<String>,
+    /** True when this came from [PsaDtcNames], not the generic SAE-standard database. */
+    val manufacturerSpecific: Boolean = false,
 ) {
     fun hasDetails() = causes.isNotEmpty() || symptoms.isNotEmpty() || difficulty != null || related.isNotEmpty()
 }
@@ -65,6 +67,24 @@ object CodeDb {
                 available = false
             } catch (e: Exception) {
                 // Malformed file or similar: show no definitions rather than crash.
+            }
+            // For anything the generic (SAE-standard) database doesn't have, see if it's a known
+            // PSA/Citroën/Peugeot manufacturer-specific code instead (see PsaDtcNames for why this
+            // is kept separate rather than merged into the cache as if it were a generic result).
+            for (c in wanted) {
+                if (cache[c] == null) {
+                    PsaDtcNames.names[c]?.let { name ->
+                        cache[c] = CodeInfo(
+                            code = c, title = name,
+                            description = "PSA/Citroën/Peugeot manufacturer-specific code - not an SAE-standard " +
+                                "definition. Documented by the PSA-RE project for the HDI SID803/SID803A engine " +
+                                "ECU family; may not match this car's exact ECU revision.",
+                            causes = emptyList(), symptoms = emptyList(), difficulty = null, diyPossible = null,
+                            costMin = null, costMax = null, mil = null, emissions = null, limpMode = null,
+                            related = emptyList(), manufacturerSpecific = true,
+                        )
+                    }
+                }
             }
         }
         codes.mapNotNull { c -> cache[c]?.let { c to it } }.toMap()

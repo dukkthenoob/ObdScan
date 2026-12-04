@@ -348,7 +348,10 @@ fun CodesPage(vm: ObdViewModel) {
         ) { Text(if (vm.clearBusy) "Clearing…" else "Clear codes…") }
         if (showClear) ClearCodesDialog(vm) { showClear = false }
         if (vm.codeInfo.isNotEmpty()) {
-            Text("Code definitions: obdex (CC0)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Code definitions: OBDex (CC0) for generic codes, PSA-RE (Apache-2.0) for PSA/Citroën/Peugeot manufacturer codes",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -369,6 +372,12 @@ fun CodeCard(code: String, vm: ObdViewModel) {
             )
             if (info != null) {
                 Text(info.title, style = MaterialTheme.typography.titleMedium)
+                if (info.manufacturerSpecific) {
+                    Text(
+                        "Manufacturer-specific (PSA/Citroën/Peugeot) - not an SAE-standard code",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
                 if (info.description.isNotBlank()) Text(info.description, style = MaterialTheme.typography.bodyMedium)
             } else {
                 Text(
