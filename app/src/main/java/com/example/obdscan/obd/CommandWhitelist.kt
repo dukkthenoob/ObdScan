@@ -25,6 +25,24 @@ object CommandWhitelist {
         Regex("^22F190$"),                    // UDS read VIN identifier (only used to detect a module)
         Regex("^1902(?:FF|08)$"),             // UDS ReadDTCInformation: stored codes (all / confirmed)
         Regex("^1800FF00$"),                  // KWP2000 ReadDTCByStatus
+
+        // PSA/Citroën/Peugeot engine-ECU read (experimental, read-only). Fixed addressing and flow
+        // control exactly as confirmed from a real captured session (see PsaCmm) - not a general
+        // "any header/any local identifier" allowance.
+        Regex("^ATSH6A8$"),                   // PSA engine ECU request header
+        Regex("^ATCM7FF$"),                   // CAN mask
+        Regex("^ATCF688$"),                   // CAN filter: PSA engine ECU response header
+        Regex("^ATCAF1$"),                    // CAN auto-formatting on
+        Regex("^ATCFC1$"),                    // flow control on
+        Regex("^ATCFC0$"),                    // flow control off (cleanup)
+        Regex("^ATCM000$"),                   // CAN mask reopened to accept all (cleanup)
+        Regex("^ATCF000$"),                   // CAN filter reopened to accept all (cleanup)
+        Regex("^ATFCSD300000$"),              // flow-control data template
+        Regex("^ATFCSH6A8$"),                 // flow-control header
+        Regex("^ATFCSM1$"),                   // flow-control mode
+        Regex("^10C0$"),                      // KWP2000-PSA: start "PSA diagnostic session"
+        Regex("^21(?:FE|C8|CC|C6|C5|C4|C0|B0)$"), // KWP2000-PSA ReadDataByLocalIdentifier: only the
+                                               // specific identifiers confirmed from the real capture
     )
 
     fun isAllowed(cmd: String): Boolean = cmd in atCommands || obdPatterns.any { it.matches(cmd) }

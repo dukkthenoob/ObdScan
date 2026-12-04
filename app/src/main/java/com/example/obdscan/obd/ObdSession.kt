@@ -239,8 +239,19 @@ class ObdSession(private val transport: ObdTransport) {
      */
     suspend fun readPsaCmm(): PsaCmmResult {
         try {
+            // This exact sequence - CAN mask/filter plus explicit flow control, rather than the
+            // simpler ATCRA this app used before - is copied from a real captured session of
+            // EOBD Facile reading this exact car, because that is the sequence actually proven to
+            // get a reply from this ECU.
             send("ATSH%03X".format(PsaCmm.REQUEST_HDR))
-            send("ATCRA%03X".format(PsaCmm.RESPONSE_HDR))
+            send("ATCM7FF")
+            send("ATCF%03X".format(PsaCmm.RESPONSE_HDR))
+            send("ATCAF1")
+            send("ATCFC1")
+            send("ATFCSD300000")
+            send("ATFCSH%03X".format(PsaCmm.REQUEST_HDR))
+            send("ATFCSM1")
+
             val sessionLines = reassemble(send("10%02X".format(PsaCmm.SESSION), 4_000))
             val sessionOk = sessionLines.any { it.startsWith("50%02X".format(PsaCmm.SESSION)) }
             if (!sessionOk) {
@@ -255,18 +266,32 @@ class ObdSession(private val transport: ObdTransport) {
             val softwareRef = idHex?.let { runCatching { PsaCmm.decodeIdentification(hexBytes(it.drop(4))) }.getOrNull() }
             val confirmed = softwareRef != null && PsaCmm.knownPartNumbers.contains(softwareRef)
 
-            val dataLines = reassemble(send("21%02X".format(PsaCmm.LID_LIVE_DATA), 6_000))
-            val dataHex = dataLines.firstOrNull { it.startsWith("61%02X".format(PsaCmm.LID_LIVE_DATA)) }
-            val values = dataHex?.let { runCatching { PsaCmm.decodeLiveData(hexBytes(it.drop(4))) }.getOrNull() } ?: emptyList()
-            if (values.isEmpty()) {
-                val neg = dataLines.firstOrNull { it.startsWith("7F21") }
-                val msg = if (neg != null) "The ECU refused the live-data read (code ${neg.takeLast(2)})."
-                else "The ECU replied but not with the expected live-data record."
+            // Poll every local identifier confirmed from the real capture (see PsaCmm), in the
+            // same order the real app used them, collecting whatever each one decodes to.
+            val values = mutableListOf<Triple<String, Double, String>>()
+            var anyReply = false
+            var lastRefusal: String? = null
+            for (record in PsaCmm.liveRecords) {
+                val lines = reassemble(send("21%02X".format(record.lid), 6_000))
+                val hex = lines.firstOrNull { it.startsWith("61%02X".format(record.lid)) }
+                if (hex != null) {
+                    anyReply = true
+                    runCatching { PsaCmm.decodeLiveRecord(record, hexBytes(hex.drop(4))) }
+                        .getOrNull()?.let { values += it }
+                } else {
+                    lines.firstOrNull { it.startsWith("7F21") }?.let { lastRefusal = it.takeLast(2) }
+                }
+            }
+            if (!anyReply) {
+                val msg = if (lastRefusal != null) "The ECU refused the live-data reads (code $lastRefusal)."
+                else "The ECU replied but not with any of the expected live-data records."
                 return PsaCmmResult(confirmed, softwareRef, emptyList(), msg)
             }
             return PsaCmmResult(confirmed, softwareRef, values)
         } finally {
-            withContext(NonCancellable) { runCatching { send("ATCRA"); send("ATSH7DF") } }
+            withContext(NonCancellable) {
+                runCatching { send("ATCFC0"); send("ATCM000"); send("ATCF000"); send("ATSH7DF") }
+            }
         }
     }
 
