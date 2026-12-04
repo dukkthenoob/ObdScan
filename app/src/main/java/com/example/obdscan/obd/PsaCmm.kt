@@ -66,7 +66,7 @@ object PsaCmm {
 
     /**
      * The eight local identifiers EOBD Facile was observed polling, in the order it polled them,
-     * against diag/AEE2004.full/CMM/HDI_SID803/lids/*.yml. ATMOSPHERIC_PRESSURE (LID 0xC6) is
+     * against the yml files under diag/AEE2004.full/CMM/HDI_SID803/lids/. ATMOSPHERIC_PRESSURE (LID 0xC6) is
      * omitted - see the file comment above.
      */
     val liveRecords: List<LiveRecord> = listOf(
