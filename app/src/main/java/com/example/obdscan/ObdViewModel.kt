@@ -546,6 +546,15 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------------------------------------------------------- Debug log (for troubleshooting the app itself)
+    /** Every command the app has sent this app-run and what came back, for reporting app bugs. */
+    val debugLogCount: Int get() = ObdSession.log.size
+
+    fun exportDebugLog(includeVin: Boolean): String =
+        ObdSession.exportLog(BuildConfig.VERSION_NAME, if (includeVin) overview?.vin else null)
+
+    fun clearDebugLog() = ObdSession.clearLog()
+
     private fun describe(code: String): String {
         val i = codeInfo[code] ?: return ""
         val causes = i.causes.take(3).joinToString("; ") { it.label }

@@ -439,5 +439,35 @@ fun ReportPage(vm: ObdViewModel) {
             }
         }
         vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        var includeVinInDebug by rememberSaveable { mutableStateOf(false) }
+        Text("App debug log", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "A record of every command this app has sent to the adapter and what came back, since it was last opened. " +
+                "Not for diagnosing the car - send this instead when something in the app itself looks wrong, so it can " +
+                "be worked out from what the app actually sent and received, without needing another Bluetooth capture.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text("${vm.debugLogCount} commands recorded", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = includeVinInDebug, onCheckedChange = { includeVinInDebug = it })
+            Spacer(Modifier.width(12.dp))
+            Text("Include the VIN", style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val text = vm.exportDebugLog(includeVinInDebug)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                ctx.startActivity(Intent.createChooser(send, "Send debug log"))
+            }, enabled = vm.debugLogCount > 0) { Text("Share to Claude") }
+            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(vm.exportDebugLog(includeVinInDebug))) }, enabled = vm.debugLogCount > 0) {
+                Text("Copy")
+            }
+            OutlinedButton(onClick = { vm.clearDebugLog() }, enabled = vm.debugLogCount > 0) { Text("Clear") }
+        }
     }
 }

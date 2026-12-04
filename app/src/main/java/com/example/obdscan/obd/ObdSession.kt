@@ -80,6 +80,13 @@ data class ModuleDtc(val code: String, val status: Int?, val kind: String? = nul
 /** Result of reading one module: null dtcs = it never answered a fault-code request; log = raw replies for troubleshooting. */
 data class ModuleRead(val dtcs: List<ModuleDtc>?, val log: List<String>)
 
+/**
+ * One entry in the debug transcript (see [ObdSession.log]): a command sent and either the raw
+ * reply that came back or the error that was thrown instead (timeout, blocked command, ...).
+ * tMs is milliseconds since the app started logging, so a shared timeline survives reconnects.
+ */
+data class LogEntry(val tMs: Long, val sent: String, val reply: String?, val error: String?)
+
 /** One command in flight at a time. Every command passes through the whitelist first. */
 class ObdSession(private val transport: ObdTransport) {
     private val mutex = Mutex()
@@ -92,20 +99,68 @@ class ObdSession(private val transport: ObdTransport) {
 
     suspend fun send(command: String, timeoutMs: Long = 5_000): String = mutex.withLock {
         val cmd = command.trim().uppercase()
-        require(CommandWhitelist.isAllowed(cmd)) { "Blocked command: $cmd" }
-        while (transport.incoming.tryReceive().isSuccess) { /* drop stale data */ }
-        transport.write("$cmd\r")
-        val buf = StringBuilder()
+        val t = elapsedMs()
         try {
-            withTimeout(timeoutMs) {
-                while (!buf.contains('>')) buf.append(transport.incoming.receive())
+            require(CommandWhitelist.isAllowed(cmd)) { "Blocked command: $cmd" }
+            while (transport.incoming.tryReceive().isSuccess) { /* drop stale data */ }
+            transport.write("$cmd\r")
+            val buf = StringBuilder()
+            try {
+                withTimeout(timeoutMs) {
+                    while (!buf.contains('>')) buf.append(transport.incoming.receive())
+                }
+            } catch (e: TimeoutCancellationException) {
+                throw IOException("No answer within ${timeoutMs / 1000.0} s. Check the adapter and that the ignition is on.")
             }
-        } catch (e: TimeoutCancellationException) {
-            throw IOException("No answer within ${timeoutMs / 1000.0} s. Check the adapter and that the ignition is on.")
+            val reply = buf.toString().replace(">", "").lines().map { it.trim() }
+                .filter { it.isNotEmpty() && it != cmd && it != "SEARCHING..." }
+                .joinToString("\n")
+            logAppend(LogEntry(t, cmd, reply, null))
+            reply
+        } catch (e: Exception) {
+            logAppend(LogEntry(t, cmd, null, e.message ?: e.toString()))
+            throw e
         }
-        buf.toString().replace(">", "").lines().map { it.trim() }
-            .filter { it.isNotEmpty() && it != cmd && it != "SEARCHING..." }
-            .joinToString("\n")
+    }
+
+    companion object {
+        // Shared across every ObdSession instance (a reconnect creates a new one) so a debug
+        // session spans a whole drive, not just until the next dropped connection. This is purely
+        // diagnostic record-keeping of what was already sent/received - it never changes what the
+        // app sends to the car.
+        private const val MAX_LOG = 6_000
+        private val logStart = System.nanoTime()
+        private val _log = mutableListOf<LogEntry>()
+
+        private fun elapsedMs() = (System.nanoTime() - logStart) / 1_000_000
+
+        private fun logAppend(entry: LogEntry) = synchronized(_log) {
+            _log += entry
+            if (_log.size > MAX_LOG) _log.removeAt(0)
+        }
+
+        /** A snapshot of every command sent and reply/error received so far, oldest first. */
+        val log: List<LogEntry> get() = synchronized(_log) { _log.toList() }
+
+        fun clearLog() = synchronized(_log) { _log.clear() }
+
+        /** Formats [log] as a plain-text transcript to share for troubleshooting. */
+        fun exportLog(appVersion: String, vin: String?): String {
+            val sb = StringBuilder()
+            sb.appendLine("=== ObdScan debug log ===")
+            sb.appendLine("App version: $appVersion")
+            if (vin != null) sb.appendLine("VIN: $vin")
+            val entries = log
+            sb.appendLine("${entries.size} commands recorded (oldest first; time is ms since logging started)")
+            sb.appendLine()
+            for (e in entries) {
+                val result = e.error?.let { "ERROR: $it" }
+                    ?: e.reply?.replace("\n", " | ")?.ifBlank { "(empty reply)" }
+                    ?: ""
+                sb.appendLine("+%7dms  %-16s -> %s".format(e.tMs, e.sent, result))
+            }
+            return sb.toString()
+        }
     }
 
     suspend fun initialise() {
