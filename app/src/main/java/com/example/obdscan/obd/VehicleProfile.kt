@@ -86,15 +86,20 @@ object VehicleProfile {
 
     private fun fetchSignalset(repo: String): String {
         var lastError: Exception? = null
+        // OBDb reorganized its signalsets under a versioned "v3/" folder at some point; "default.json"
+        // directly under signalsets/ no longer exists in any current repo. Try the current layout first,
+        // but keep the old path as a fallback in case an older or differently-structured repo still uses it.
         for (branch in listOf("main", "master")) {
-            try {
-                val conn = URL("https://raw.githubusercontent.com/OBDb/$repo/$branch/signalsets/default.json")
-                    .openConnection() as HttpURLConnection
-                conn.connectTimeout = 10_000; conn.readTimeout = 20_000
+            for (path in listOf("signalsets/v3/default.json", "signalsets/default.json")) {
                 try {
-                    if (conn.responseCode == 200) return conn.inputStream.bufferedReader().readText()
-                } finally { conn.disconnect() }
-            } catch (e: Exception) { lastError = e }
+                    val conn = URL("https://raw.githubusercontent.com/OBDb/$repo/$branch/$path")
+                        .openConnection() as HttpURLConnection
+                    conn.connectTimeout = 10_000; conn.readTimeout = 20_000
+                    try {
+                        if (conn.responseCode == 200) return conn.inputStream.bufferedReader().readText()
+                    } finally { conn.disconnect() }
+                } catch (e: Exception) { lastError = e }
+            }
         }
         throw lastError ?: IllegalStateException("could not find a signalset for $repo")
     }
