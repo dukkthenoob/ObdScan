@@ -242,6 +242,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         caps = null; mode06 = null; vehicleCheck = null
         overview = null; modules.clear(); scanProgress = null; scanBusy = false; systemsSupported = null
         battery = BatteryResult(); batteryRunning = false; batteryMsg = ""
+        psaResult = null; psaBusy = false
     }
 
     fun loadCodes() = viewModelScope.launch {
@@ -391,6 +392,20 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     fun removeVehicleProfile() {
         VehicleProfile.clearSelection(getApplication<Application>())
         extCommands = emptyList(); extRows = emptyList(); extRepo = null
+    }
+
+    // ------------------------------------------------- PSA engine ECU (experimental, see PsaCmm)
+    var psaBusy by mutableStateOf(false)
+        private set
+    var psaResult by mutableStateOf<ObdSession.PsaCmmResult?>(null)
+        private set
+
+    fun readPsaCmm() = viewModelScope.launch {
+        psaBusy = true; psaResult = null
+        try { psaResult = session.readPsaCmm() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { psaResult = ObdSession.PsaCmmResult(false, null, emptyList(), e.message) }
+        finally { psaBusy = false }
     }
 
     // ---------------------------------------------------------------- Guided checks

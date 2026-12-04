@@ -29,7 +29,7 @@ import com.example.obdscan.obd.GuidedStep
 import kotlinx.coroutines.launch
 
 @Composable
-private fun okColor() = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
+fun okColor() = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
 
 /** One labelled reading with a ✓ / ! mark and an optional explanation. ok = null means informational. */
 @Composable

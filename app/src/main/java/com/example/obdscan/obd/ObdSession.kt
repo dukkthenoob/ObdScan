@@ -222,6 +222,57 @@ class ObdSession(private val transport: ObdTransport) {
         } finally { withContext(NonCancellable) { runCatching { send("ATSH7DF") } } }
     }
 
+    /** Result of a best-effort PSA engine-ECU read. See [PsaCmm] for what "confirmed" actually means. */
+    data class PsaCmmResult(
+        val confirmed: Boolean,
+        val softwareReference: String?,
+        val values: List<Triple<String, Double, String>>,
+        val error: String? = null,
+    )
+
+    /**
+     * Best-effort read from a PSA/Citroën/Peugeot diesel engine ECU using PSA's own proprietary
+     * protocol (not SAE J1979). See [PsaCmm] for sourcing and the honesty caveat: this only ever
+     * reads, and [PsaCmmResult.confirmed] tells the caller whether the connected ECU's own
+     * reported part number actually matches a documented one, or whether this is an untested
+     * guess borrowed from a closely related ECU that must be shown to the person as such.
+     */
+    suspend fun readPsaCmm(): PsaCmmResult {
+        try {
+            send("ATSH%03X".format(PsaCmm.REQUEST_HDR))
+            send("ATCRA%03X".format(PsaCmm.RESPONSE_HDR))
+            val sessionLines = reassemble(send("10%02X".format(PsaCmm.SESSION), 4_000))
+            val sessionOk = sessionLines.any { it.startsWith("50%02X".format(PsaCmm.SESSION)) }
+            if (!sessionOk) {
+                val neg = sessionLines.firstOrNull { it.startsWith("7F10") }
+                val msg = if (neg != null) "The ECU refused to start a diagnostic session (code ${neg.takeLast(2)})."
+                else "No reply at this address - this car's engine ECU likely uses different addressing than documented."
+                return PsaCmmResult(false, null, emptyList(), msg)
+            }
+
+            val idLines = reassemble(send("21%02X".format(PsaCmm.LID_IDENTIFICATION), 6_000))
+            val idHex = idLines.firstOrNull { it.startsWith("61%02X".format(PsaCmm.LID_IDENTIFICATION)) }
+            val softwareRef = idHex?.let { runCatching { PsaCmm.decodeIdentification(hexBytes(it.drop(4))) }.getOrNull() }
+            val confirmed = softwareRef != null && PsaCmm.knownPartNumbers.contains(softwareRef)
+
+            val dataLines = reassemble(send("21%02X".format(PsaCmm.LID_LIVE_DATA), 6_000))
+            val dataHex = dataLines.firstOrNull { it.startsWith("61%02X".format(PsaCmm.LID_LIVE_DATA)) }
+            val values = dataHex?.let { runCatching { PsaCmm.decodeLiveData(hexBytes(it.drop(4))) }.getOrNull() } ?: emptyList()
+            if (values.isEmpty()) {
+                val neg = dataLines.firstOrNull { it.startsWith("7F21") }
+                val msg = if (neg != null) "The ECU refused the live-data read (code ${neg.takeLast(2)})."
+                else "The ECU replied but not with the expected live-data record."
+                return PsaCmmResult(confirmed, softwareRef, emptyList(), msg)
+            }
+            return PsaCmmResult(confirmed, softwareRef, values)
+        } finally {
+            withContext(NonCancellable) { runCatching { send("ATCRA"); send("ATSH7DF") } }
+        }
+    }
+
+    private fun hexBytes(hex: String): ByteArray =
+        hex.chunked(2).mapNotNull { it.toIntOrNull(16)?.toByte() }.toByteArray()
+
     /** Mode 04: clears stored codes, freeze frame and readiness. Only called after the UI guardrails pass. */
     suspend fun clearCodes(): Boolean =
         send("04", 10_000).replace(" ", "").lines().any { it.startsWith("44") }

@@ -208,6 +208,53 @@ fun VehicleProfilePage(vm: ObdViewModel) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        HorizontalDivider()
+        PsaCmmSection(vm)
+    }
+}
+
+@Composable
+private fun PsaCmmSection(vm: ObdViewModel) {
+    Text("PSA engine ECU (experimental)", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "For Citroën/Peugeot/DS diesels only. Unlike the search above, this doesn't use OBDb - it speaks the " +
+            "PSA engine ECU's own protocol directly, using identifiers published by the open PSA-RE project. " +
+            "That project only documents two specific ECUs (“SID803” and “SID803A”); if your car's ECU isn't " +
+            "one of those two exactly, the same request is still tried as a best guess, but anything it returns " +
+            "will be marked unconfirmed rather than shown as verified.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Button(onClick = { vm.readPsaCmm() }, enabled = !vm.psaBusy) {
+        Text(if (vm.psaBusy) "Reading…" else "Try PSA engine ECU read")
+    }
+    vm.psaResult?.let { r ->
+        r.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (r.values.isNotEmpty()) {
+            if (!r.confirmed) {
+                Text(
+                    "* Not a confirmed match - part number ${r.softwareReference ?: "unknown"} isn't one PSA-RE " +
+                        "documents, so these numbers come from a related ECU's layout and may be wrong for your car.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                Text(
+                    "Confirmed - part number ${r.softwareReference} matches a documented SID803/SID803A ECU.",
+                    style = MaterialTheme.typography.bodySmall, color = okColor(),
+                )
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    r.values.forEach { (name, value, unit) ->
+                        val shown = if (value == Math.rint(value)) "%.0f".format(value) else "%.2f".format(value)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text((if (r.confirmed) "" else "* ") + name, Modifier.weight(1f))
+                            Text("$shown $unit", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
