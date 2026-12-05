@@ -74,6 +74,7 @@ fun Mode06Page(vm: ObdViewModel) {
                     // so the entries worth a look aren't buried under rows that carry no signal.
                     list.sortedBy { when (it.pass) { false -> 0; true -> 1; null -> 2 } }.forEach { t ->
                         val limits = when {
+                            !t.uasidKnown -> "unrecognized scaling ID %02X - raw numbers, not a verified pass/fail".format(t.uasid)
                             t.scaledMin != null && t.scaledMax != null -> "limits ${fmtU(t.scaledMin!!, t.unit)} to ${fmtU(t.scaledMax!!, t.unit)}"
                             t.scaledMin != null -> "min ${fmtU(t.scaledMin!!, t.unit)}"
                             t.scaledMax != null -> "max ${fmtU(t.scaledMax!!, t.unit)}"

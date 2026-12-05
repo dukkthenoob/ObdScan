@@ -360,6 +360,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { session.readCalibrationId() }.getOrNull(),
                 runCatching { session.readCvn() }.getOrNull(),
                 runCatching { session.readEcuName() }.getOrNull(),
+                runCatching { session.readFuelTypePid() }.getOrNull(),
             )
         }
         catch (e: CancellationException) { throw e }
@@ -805,13 +806,30 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     val supportedPids: Set<Int>
         get() = supported
 
-    /** Petrol or diesel, from the "compression ignition" flag in the readiness data. */
+    /** Petrol/diesel per the explicit SAE J1979-2 PID 0x51, when the car supports it - see [readFuelTypePid]. */
+    private val fuelTypeFromPid51: FuelType?
+        get() = when (overview?.fuelTypePid) {
+            0x01, 0x09, 0x11 -> FuelType.PETROL // gasoline, bifuel gasoline, hybrid gasoline
+            0x04, 0x13, 0x17 -> FuelType.DIESEL // diesel, hybrid diesel, bifuel diesel
+            else -> null // unsupported PID, or a value (electric, LPG, hybrid...) this app doesn't show
+        }
+
+    /**
+     * Petrol or diesel. Prefers the explicit PID 0x51 when the car supports it; otherwise falls
+     * back to the "compression ignition" flag in the readiness data (PID 0101), which is less
+     * reliable - confirmed on a real car (PSA/Citroën HDI diesel) reporting that flag as "petrol"
+     * despite being a diesel. See [fuelTypeConfirmed] for which source a given result came from.
+     */
     val fuelType: FuelType
-        get() = when (overview?.readiness?.diesel) {
+        get() = fuelTypeFromPid51 ?: when (overview?.readiness?.diesel) {
             true -> FuelType.DIESEL
             false -> FuelType.PETROL
             null -> FuelType.UNKNOWN
         }
+
+    /** True when [fuelType] came from the explicit, reliable PID 0x51, not the PID-0101 heuristic. */
+    val fuelTypeConfirmed: Boolean
+        get() = fuelTypeFromPid51 != null
 
     /** One-line insights when the current set of codes together suggests a shared root cause. */
     val codePatternInsights: List<String>
@@ -907,6 +925,8 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
 data class Overview(
     val vin: String?, val voltage: Double?, val readiness: Readiness?,
     val calibrationId: String? = null, val cvn: String? = null, val ecuName: String? = null,
+    /** Raw value of the explicit Mode 01 PID 0x51 ("Fuel Type"); null if the car didn't answer it. */
+    val fuelTypePid: Int? = null,
 )
 data class ModuleEntry(val id: Int, val selected: Boolean = true, val state: String = "", val dtcs: List<ModuleDtc> = emptyList(), val log: List<String> = emptyList())
 data class BatteryResult(val resting: Double? = null, val crankMin: Double? = null, val charging: Double? = null)

@@ -24,13 +24,22 @@ data class MilInfo(val milOn: Boolean, val codeCount: Int)
 data class Mode06Test(val mid: Int, val tid: Int, val uasid: Int, val value: Int, val min: Int, val max: Int) {
     val scaledValue: Double get() = Uas.scaled(uasid, value)
     val unit: String get() = Uas.unit(uasid)
+    /** False for a scaling ID this app doesn't have in its table (see [pass]). */
+    val uasidKnown: Boolean get() = Uas.known(uasid)
     private val noLimits: Boolean get() = (min == 0 && max == 0) || (min == 0xFFFF && max == 0xFFFF)
     val scaledMin: Double? get() = if (noLimits || min == 0xFFFF) null else Uas.scaled(uasid, min)
     val scaledMax: Double? get() = if (noLimits || max == 0xFFFF) null else Uas.scaled(uasid, max)
 
-    /** true = inside the limits, false = outside, null = the car gives no usable limits. */
+    /**
+     * true = inside the limits, false = outside, null = no verdict possible. That includes an
+     * undocumented scaling ID: confirmed on two real cars (a Citroën and an Audi) that an
+     * unrecognized uasid's raw min/max bytes don't follow the usual "min <= max" convention at all
+     * (one read back min=2816, max=0) - without knowing what those bytes actually mean for that ID,
+     * calling the result a pass or a fail would be a guess dressed up as a finding.
+     */
     val pass: Boolean?
         get() {
+            if (!uasidKnown) return null
             val lo = scaledMin; val hi = scaledMax
             if (lo == null && hi == null) return null
             val v = scaledValue
@@ -421,6 +430,16 @@ class ObdSession(private val transport: ObdTransport) {
         return if (hex == "0000") null else decodeDtc(hex)
     }
 
+    /**
+     * Mode 01 PID 0x51 ("Fuel Type"), the explicit SAE J1979-2 fuel-type PID - standard, not
+     * manufacturer-specific. More reliable than inferring petrol/diesel from the "compression
+     * ignition" bit in PID 0101 (see [readReadiness]): confirmed on a real car (a PSA/Citroën HDI
+     * diesel) that that bit is reported as 0 (spark ignition) despite the engine being diesel, an
+     * ECU-firmware quirk, not a decode bug. Null means the car didn't answer this PID at all -
+     * callers should fall back to the PID 0101 heuristic in that case, not assume petrol.
+     */
+    suspend fun readFuelTypePid(): Int? = readPid(0x51)?.firstOrNull()?.toInt()?.and(0xFF)
+
     suspend fun readVoltage(): Double? =
         send("ATRV", 2_000).replace("V", "", ignoreCase = true).trim().toDoubleOrNull()
 
@@ -446,11 +465,19 @@ class ObdSession(private val transport: ObdTransport) {
         return Readiness(out, diesel, line)
     }
 
+    /**
+     * True only for plain ASCII letters/digits. Kotlin's Char.isLetterOrDigit() is Unicode-aware,
+     * so a stray high byte used as padding in a fixed-width field (0xFF, say) decodes to a real
+     * Unicode letter ('ÿ') and would wrongly pass - confirmed on a real car, where exactly this
+     * left a trailing 'ÿ' in the calibration ID.
+     */
+    private fun isAsciiLetterOrDigit(c: Char) = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9'
+
     /** VIN from mode 09 (CAN multi-frame reply). Null if the car doesn't provide it. */
     suspend fun readVin(): String? {
         val hex = reassemble(send("0902", 8_000)).firstOrNull { it.startsWith("4902") } ?: return null
         val text = hex.drop(4).chunked(2).mapNotNull { it.toIntOrNull(16) }
-            .map { it.toChar() }.filter { it.isLetterOrDigit() }.joinToString("")
+            .map { it.toChar() }.filter { isAsciiLetterOrDigit(it) }.joinToString("")
         return text.takeLast(17).takeIf { it.length == 17 }
     }
 
@@ -458,7 +485,7 @@ class ObdSession(private val transport: ObdTransport) {
     suspend fun readCalibrationId(): String? {
         val hex = reassemble(send("0904", 6_000)).firstOrNull { it.startsWith("4904") } ?: return null
         val text = hex.drop(4).chunked(2).mapNotNull { it.toIntOrNull(16) }.map { it.toChar() }
-            .filter { it.isLetterOrDigit() || it in ".-_" }.joinToString("").trim()
+            .filter { isAsciiLetterOrDigit(it) || it in ".-_" }.joinToString("").trim()
         return text.ifBlank { null }
     }
 
@@ -472,7 +499,7 @@ class ObdSession(private val transport: ObdTransport) {
     suspend fun readEcuName(): String? {
         val hex = reassemble(send("090A", 6_000)).firstOrNull { it.startsWith("490A") } ?: return null
         val text = hex.drop(4).chunked(2).mapNotNull { it.toIntOrNull(16) }.map { it.toChar() }
-            .filter { it.isLetterOrDigit() || it in ".-_ " }.joinToString("").trim()
+            .filter { isAsciiLetterOrDigit(it) || it in ".-_ " }.joinToString("").trim()
         return text.ifBlank { null }
     }
 
