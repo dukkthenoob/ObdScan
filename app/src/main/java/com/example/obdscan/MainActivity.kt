@@ -200,7 +200,7 @@ fun ConnectScreen(vm: ObdViewModel, onOpen: (Overlay) -> Unit) {
                     }
                 } else vm.message?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
                 Spacer(Modifier.height(12.dp))
-                LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(vm.devices.sortedByDescending { looksLikeAdapter(it.name.orEmpty()) }) { d ->
                         Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { vm.connect(d) }) {
                             Column(Modifier.padding(16.dp)) {
@@ -210,6 +210,10 @@ fun ConnectScreen(vm: ObdViewModel, onOpen: (Overlay) -> Unit) {
                         }
                     }
                 }
+                Text(
+                    "v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = muted,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
             }
         }
     }

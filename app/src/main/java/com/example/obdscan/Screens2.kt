@@ -414,6 +414,10 @@ fun TopBar(vm: ObdViewModel) {
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
+            Text(
+                "v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp),
+            )
             OutlinedButton(onClick = { vm.disconnect() }) { Text(if (vm.demo != null) "Exit demo" else "Disconnect") }
         }
         if (vm.reconnecting) {
