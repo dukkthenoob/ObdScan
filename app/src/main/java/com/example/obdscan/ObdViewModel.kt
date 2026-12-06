@@ -242,7 +242,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         caps = null; mode06 = null; vehicleCheck = null
         overview = null; modules.clear(); scanProgress = null; scanBusy = false; systemsSupported = null
         battery = BatteryResult(); batteryRunning = false; batteryMsg = ""
-        psaResult = null; psaBusy = false
+        psaResult = null; psaBusy = false; psaLiveEnabled = false
     }
 
     fun loadCodes() = viewModelScope.launch {
@@ -313,8 +313,19 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             }
             error = null
             if (extCommands.isNotEmpty() && liveCycle % 25 == 0) pollExtendedOnce()
+            // Much less often than the Mode 22 extended poll above: a full PSA probe is ~20 AT/OBD
+            // round trips (session open, identification, 7 data records, teardown), not one or two,
+            // so running it as often as every 25 cycles would make it dominate the live loop.
+            if (psaLiveEnabled && liveCycle % 150 == 0) pollPsaOnce()
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) { error = e.message }
+    }
+
+    /** Refreshes [psaResult] in place, without disturbing the main live-data error state on failure. */
+    private suspend fun pollPsaOnce() {
+        try { psaResult = session.readPsaCmm() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { /* keep showing the last good reading rather than blank the section */ }
     }
 
     /** One slow pass over the vehicle-specific (Mode 22) signals, if a profile is loaded. Read-only. */
@@ -401,12 +412,28 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     var psaResult by mutableStateOf<ObdSession.PsaCmmResult?>(null)
         private set
 
+    /**
+     * True once a PSA engine-ECU read has actually gotten a reply at least once this connection -
+     * at that point [pollLive] starts re-running the probe on its own, slow, cadence, so the
+     * reading on the Live tab stays current instead of being a one-shot snapshot from Tools. This
+     * is opt-in-by-success rather than automatic from the start: on a car with no PSA engine ECU
+     * at all (e.g. the Audi A3 this app is also tested on), the probe's session-start request gets
+     * no reply and has to time out before giving up - repeating that every live cycle on every car
+     * would make ordinary live data sluggish for no benefit. Only a car that has already proven it
+     * answers pays that cost, and only occasionally.
+     */
+    var psaLiveEnabled by mutableStateOf(false)
+        private set
+
     fun readPsaCmm() = viewModelScope.launch {
         psaBusy = true; psaResult = null
         try { psaResult = session.readPsaCmm() }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { psaResult = ObdSession.PsaCmmResult(false, null, emptyList(), e.message) }
-        finally { psaBusy = false }
+        finally {
+            psaBusy = false
+            if (psaResult?.values?.isNotEmpty() == true) psaLiveEnabled = true
+        }
     }
 
     // ---------------------------------------------------------------- Guided checks

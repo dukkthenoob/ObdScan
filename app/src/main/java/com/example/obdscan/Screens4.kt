@@ -226,36 +226,20 @@ private fun PsaCmmSection(vm: ObdViewModel) {
             "will be marked unconfirmed rather than shown as verified.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Button(onClick = { vm.readPsaCmm() }, enabled = !vm.psaBusy) {
-        Text(if (vm.psaBusy) "Reading…" else "Try PSA engine ECU read")
-    }
-    vm.psaResult?.let { r ->
-        r.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (r.values.isNotEmpty()) {
-            if (!r.confirmed) {
-                Text(
-                    "* Not a confirmed match - part number ${r.softwareReference ?: "unknown"} isn't one PSA-RE " +
-                        "documents, so these numbers come from a related ECU's layout and may be wrong for your car.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                )
-            } else {
-                Text(
-                    "Confirmed - part number ${r.softwareReference} matches a documented SID803/SID803A ECU.",
-                    style = MaterialTheme.typography.bodySmall, color = okColor(),
-                )
-            }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    r.values.forEach { (name, value, unit) ->
-                        val shown = if (value == Math.rint(value)) "%.0f".format(value) else "%.2f".format(value)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text((if (r.confirmed) "" else "* ") + name, Modifier.weight(1f))
-                            Text("$shown $unit", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
+    if (vm.psaLiveEnabled) {
+        Text(
+            "Connected - these readings now refresh automatically on the Live tab, below the main table, " +
+                "rather than here.",
+            style = MaterialTheme.typography.bodySmall, color = okColor(),
+        )
+    } else {
+        Button(onClick = { vm.readPsaCmm() }, enabled = !vm.psaBusy) {
+            Text(if (vm.psaBusy) "Reading…" else "Try PSA engine ECU read")
         }
+        // Once this succeeds, vm.psaLiveEnabled flips on and the Live tab takes over refreshing it -
+        // this button only exists to make that first, possibly slow, contact attempt on demand,
+        // instead of every car paying for it on every live-data cycle (see psaLiveEnabled's comment).
+        vm.psaResult?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 
