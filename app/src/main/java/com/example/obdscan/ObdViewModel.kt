@@ -815,19 +815,32 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /**
-     * Petrol or diesel, from the explicit PID 0x51 only. The old fallback - the "compression
-     * ignition" flag in the readiness data (PID 0101) - is NOT used to assert a value anymore:
-     * confirmed on a real car (PSA/Citroën HDI diesel) reporting that flag as "petrol" despite
-     * being a diesel, i.e. it's wrong, not just imprecise. Asserting "petrol" from a signal
-     * already known to be unreliable on at least one real car is worse than saying "unknown".
-     * See [fuelTypeConfirmed] for whether this came from the reliable source.
+     * A second, independent diesel signal: the PSA engine-ECU probe's own [PsaCmmResult.confirmed]
+     * flag, which is true only when the connected ECU's own reported software part number exactly
+     * matches one PSA-RE documents as a SID803 or SID803A ECU - and both of those are specifically
+     * the HDI *diesel* engine-control-unit family for this manufacturer (see PsaCmm's file comment
+     * for the sourcing). This is a real identity match, not an inference, so it's trusted the same
+     * way as PID 0x51 - unlike the PID 0101 "compression ignition" flag below, which is NOT used
+     * to assert a value because it's confirmed wrong on this exact car.
+     */
+    private val fuelTypeFromPsaMatch: FuelType?
+        get() = if (psaResult?.confirmed == true) FuelType.DIESEL else null
+
+    /**
+     * Petrol or diesel. Prefers the explicit PID 0x51, then a confirmed PSA SID803/SID803A ECU
+     * match. The old fallback - the "compression ignition" flag in the readiness data (PID 0101)
+     * - is NOT used to assert a value anymore: confirmed on a real car (PSA/Citroën HDI diesel)
+     * reporting that flag as "petrol" despite being a diesel, i.e. it's wrong, not just imprecise.
+     * Asserting "petrol" from a signal already known to be unreliable on at least one real car is
+     * worse than saying "unknown". See [fuelTypeConfirmed] for whether this came from a reliable
+     * source at all.
      */
     val fuelType: FuelType
-        get() = fuelTypeFromPid51 ?: FuelType.UNKNOWN
+        get() = fuelTypeFromPid51 ?: fuelTypeFromPsaMatch ?: FuelType.UNKNOWN
 
-    /** True when [fuelType] came from the explicit, reliable PID 0x51, not the PID-0101 heuristic. */
+    /** True when [fuelType] came from PID 0x51 or a confirmed PSA ECU match, not an inference. */
     val fuelTypeConfirmed: Boolean
-        get() = fuelTypeFromPid51 != null
+        get() = fuelTypeFromPid51 != null || fuelTypeFromPsaMatch != null
 
     /** One-line insights when the current set of codes together suggests a shared root cause. */
     val codePatternInsights: List<String>
