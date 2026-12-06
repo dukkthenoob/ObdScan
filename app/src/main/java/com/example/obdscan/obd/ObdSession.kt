@@ -1,6 +1,7 @@
 package com.example.obdscan.obd
 
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -306,36 +307,6 @@ class ObdSession(private val transport: ObdTransport) {
         } finally { withContext(NonCancellable) { runCatching { send("ATSH7DF") } } }
     }
 
-    /**
-     * Cheap presence check for a PSA engine ECU, so the UI can decide whether to offer the PSA
-     * read at all. Uses the same addressing and legacy wake-up ("81") as [readPsaCmm], confirmed
-     * from the real captured session, but stops right after the session-start exchange instead of
-     * polling any live-data records - about half the round trips of the full probe. Reports "found"
-     * the moment anything answers at this address, positive OR an explicit negative session
-     * response (7F10xx): either one means an ECU is actually sitting there. A car without a PSA
-     * engine ECU has nothing listening at this CAN ID at all, so neither reply ever arrives.
-     */
-    suspend fun detectPsaEcu(): Boolean {
-        try {
-            send("ATSH%03X".format(PsaCmm.REQUEST_HDR))
-            send("ATCM7FF")
-            send("ATCF%03X".format(PsaCmm.RESPONSE_HDR))
-            send("ATCAF1")
-            send("ATCFC1")
-            send("ATFCSD300000")
-            send("ATFCSH%03X".format(PsaCmm.REQUEST_HDR))
-            send("ATFCSM1")
-            runCatching { send("81") }
-            runCatching { send("1003") }
-            val sessionLines = reassemble(send("10%02X".format(PsaCmm.SESSION), 4_000))
-            return sessionLines.any { it.startsWith("50%02X".format(PsaCmm.SESSION)) || it.startsWith("7F10") }
-        } finally {
-            withContext(NonCancellable) {
-                runCatching { send("ATCFC0"); send("ATCM000"); send("ATCF000"); send("ATCAF0"); send("ATSH7DF") }
-            }
-        }
-    }
-
     /** Result of a best-effort PSA engine-ECU read. See [PsaCmm] for what "confirmed" actually means. */
     data class PsaCmmResult(
         val confirmed: Boolean,
@@ -356,15 +327,21 @@ class ObdSession(private val transport: ObdTransport) {
             // This exact sequence - CAN mask/filter plus explicit flow control, rather than the
             // simpler ATCRA this app used before - is copied from a real captured session of
             // EOBD Facile reading this exact car, because that is the sequence actually proven to
-            // get a reply from this ECU.
-            send("ATSH%03X".format(PsaCmm.REQUEST_HDR))
-            send("ATCM7FF")
-            send("ATCF%03X".format(PsaCmm.RESPONSE_HDR))
-            send("ATCAF1")
-            send("ATCFC1")
-            send("ATFCSD300000")
-            send("ATFCSH%03X".format(PsaCmm.REQUEST_HDR))
-            send("ATFCSM1")
+            // get a reply from this ECU. A short pause after each one: confirmed from three real
+            // debug logs that firing these back-to-back as fast as the serial link allows reliably
+            // leaves the adapter unresponsive for everything that follows, even though each one
+            // acknowledges "OK" immediately - the adapter's firmware likely needs a moment to
+            // actually apply a header/filter/flow-control change to its CAN controller, not just
+            // echo the command. Each line is one more point where it can get out of sync, so this
+            // read stays a deliberate, occasional tap rather than something run on every connection.
+            send("ATSH%03X".format(PsaCmm.REQUEST_HDR)); delay(30)
+            send("ATCM7FF"); delay(30)
+            send("ATCF%03X".format(PsaCmm.RESPONSE_HDR)); delay(30)
+            send("ATCAF1"); delay(30)
+            send("ATCFC1"); delay(30)
+            send("ATFCSD300000"); delay(30)
+            send("ATFCSH%03X".format(PsaCmm.REQUEST_HDR)); delay(30)
+            send("ATFCSM1"); delay(30)
 
             // The real EOBD Facile capture sends two throwaway requests before the session
             // command: a legacy bare "81" (StartCommunication - this ECU answers it positively,
@@ -422,7 +399,13 @@ class ObdSession(private val transport: ObdTransport) {
                 // every normal command after running this probe comes back as raw, garbled frames
                 // instead of a clean parsed reply - confirmed from a real session where this ran for
                 // over a minute and never recovered on its own.
-                runCatching { send("ATCFC0"); send("ATCM000"); send("ATCF000"); send("ATCAF0"); send("ATSH7DF") }
+                runCatching {
+                    send("ATCFC0"); delay(30)
+                    send("ATCM000"); delay(30)
+                    send("ATCF000"); delay(30)
+                    send("ATCAF0"); delay(30)
+                    send("ATSH7DF"); delay(30)
+                }
             }
         }
     }

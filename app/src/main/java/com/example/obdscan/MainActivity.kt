@@ -569,7 +569,7 @@ fun LivePage(vm: ObdViewModel) {
                     }
                 }
             }
-            if (vm.psaDetected) {
+            run {
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Text(
@@ -577,16 +577,18 @@ fun LivePage(vm: ObdViewModel) {
                     modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                 )
                 if (!vm.psaLiveEnabled) {
-                    // Detected (something answers at the PSA address), but not yet actually read:
-                    // this first, slower read is still a deliberate tap, not automatic - see
-                    // psaLiveEnabled's doc comment for why. Once it succeeds, this button is
-                    // replaced by the continuously-refreshing readings below.
+                    // A manual, explicit tap, not automatic - confirmed from real debug logs that
+                    // this probe's AT-command burst reliably leaves the adapter unresponsive for
+                    // whatever follows it, so it only ever runs when someone actually asks for it,
+                    // never as part of connecting (which used to run it automatically for every
+                    // car, PSA or not, and broke ordinary Codes/Overview/live-data loading).
                     Text(
-                        "A PSA/Citroën/Peugeot-style engine ECU answered on this car.",
+                        "Only on a PSA/Citroën/Peugeot diesel. May briefly disrupt other readings " +
+                            "while it runs - try it once the car is idling and you're not relying on live data.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(onClick = { vm.readPsaCmm() }, enabled = !vm.psaBusy) {
-                        Text(if (vm.psaBusy) "Reading…" else "Read PSA engine ECU")
+                        Text(if (vm.psaBusy) "Reading…" else "Check for PSA engine ECU")
                     }
                     vm.psaResult?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 } else vm.psaResult?.let { r ->
