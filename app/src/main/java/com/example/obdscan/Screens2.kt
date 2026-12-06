@@ -162,8 +162,9 @@ fun OverviewPage(vm: ObdViewModel) {
                 FindingRow(
                     "Fuel type", when (vm.fuelType) { FuelType.DIESEL -> "diesel"; FuelType.PETROL -> "petrol"; FuelType.UNKNOWN -> "unknown" }, null,
                     if (vm.fuelTypeConfirmed) "Confirmed via the car's explicit fuel-type PID (0151)."
-                    else "Inferred from an ignition-type flag (PID 0101) that some ECUs report incorrectly - " +
-                        "the car didn't answer the more reliable PID 0151. Raw PID 0101: ${ov?.readiness?.rawReply ?: "no reply"}",
+                    else "The car's explicit fuel-type PID (0151) didn't answer, so this isn't shown - " +
+                        "an ignition-type flag (PID 0101) exists as a fallback on some cars, but this " +
+                        "ECU is known to report it incorrectly, so we don't guess from it.",
                 )
                 ov?.calibrationId?.let { FindingRow("Calibration ID", it, null, "The ECU's own software identifier.") }
                 ov?.cvn?.let { FindingRow("Calibration checksum (CVN)", it, null) }

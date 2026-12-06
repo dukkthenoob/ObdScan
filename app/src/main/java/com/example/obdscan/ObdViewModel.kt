@@ -815,17 +815,15 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /**
-     * Petrol or diesel. Prefers the explicit PID 0x51 when the car supports it; otherwise falls
-     * back to the "compression ignition" flag in the readiness data (PID 0101), which is less
-     * reliable - confirmed on a real car (PSA/Citroën HDI diesel) reporting that flag as "petrol"
-     * despite being a diesel. See [fuelTypeConfirmed] for which source a given result came from.
+     * Petrol or diesel, from the explicit PID 0x51 only. The old fallback - the "compression
+     * ignition" flag in the readiness data (PID 0101) - is NOT used to assert a value anymore:
+     * confirmed on a real car (PSA/Citroën HDI diesel) reporting that flag as "petrol" despite
+     * being a diesel, i.e. it's wrong, not just imprecise. Asserting "petrol" from a signal
+     * already known to be unreliable on at least one real car is worse than saying "unknown".
+     * See [fuelTypeConfirmed] for whether this came from the reliable source.
      */
     val fuelType: FuelType
-        get() = fuelTypeFromPid51 ?: when (overview?.readiness?.diesel) {
-            true -> FuelType.DIESEL
-            false -> FuelType.PETROL
-            null -> FuelType.UNKNOWN
-        }
+        get() = fuelTypeFromPid51 ?: FuelType.UNKNOWN
 
     /** True when [fuelType] came from the explicit, reliable PID 0x51, not the PID-0101 heuristic. */
     val fuelTypeConfirmed: Boolean
