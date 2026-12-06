@@ -1,34 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A simplified OBD-II diagnostic connector: trapezoidal body, a latch tab on top, and two rows
-     of pins (drawn as background-colored holes punched through the white body). Kept within the
-     adaptive-icon safe zone (a ~66dp circle centered on the 108x108 canvas). -->
+<!-- An OBD-II (SAE J1962) diagnostic connector face: the real 16-pin layout (two rows of 8),
+     a keying notch on the top edge, and a divider ridge between the pin rows. Landscape
+     proportions, since the real connector is wide and flat, not tall. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Latch tab -->
+    <!-- Housing -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M48,26 L60,26 L60,36 L48,36 Z" />
+        android:pathData="M18,36 L90,36 Q94,36 93,40 L85,70 Q84,74 80,74 L28,74 Q24,74 23,70 L15,40 Q14,36 18,36 Z" />
 
-    <!-- Connector body (trapezoid) -->
+    <!-- Keying notch, top edge -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M30,34 L78,34 L70,78 L38,78 Z" />
+        android:fillColor="@color/ic_launcher_background"
+        android:pathData="M50,36 L58,36 L58,40 Q58,42 56,42 L52,42 Q50,42 50,40 Z" />
 
-    <!-- Pin holes, row 1 -->
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M35.5,45.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M44.8,45.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M54,45.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M63.2,45.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M72.5,45.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <!-- Divider ridge between the two pin rows -->
+    <path
+        android:fillColor="@color/ic_launcher_background"
+        android:fillAlpha="0.55"
+        android:pathData="M19,54.5 h70 v1.4 h-70 Z" />
 
-    <!-- Pin holes, row 2 -->
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M38,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M46,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M54,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M62,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="@color/ic_launcher_background" android:pathData="M70,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <!-- Pins, row 1 (8) -->
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M24,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M32.9,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M41.7,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M50.6,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M59.4,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M68.3,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M77.1,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M86,48 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+
+    <!-- Pins, row 2 (8) -->
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M26,62 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M34,62 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M42,62 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M50,62 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M58,62 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M66,62 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M74,62 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path android:fillColor="@color/ic_launcher_background" android:pathData="M82,62 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
 </vector>
