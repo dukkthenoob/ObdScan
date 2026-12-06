@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 enum class CodeKind(val label: String, val cmd: String, val prefix: String) {
@@ -119,6 +120,21 @@ class ObdSession(private val transport: ObdTransport) {
                     while (!buf.contains('>')) buf.append(transport.incoming.receive())
                 }
             } catch (e: TimeoutCancellationException) {
+                // On a weak/laggy Bluetooth link, the reply we gave up on can still be trickling
+                // in - with gaps between fragments - after we've already thrown. If we moved
+                // straight on to the next command, those stray bytes would land in THAT command's
+                // buffer instead of this one's and corrupt it (confirmed from a real debug log
+                // taken on a bad connection: a backlog of several stalled replies all got glued
+                // together into one garbled mess once the link recovered). Keep absorbing
+                // whatever shows up - discarding it, since it was never going to be read in time
+                // anyway - until the link has gone properly quiet, not just momentarily empty.
+                // Bounded overall, not just per-gap: if the adapter is actually stuck dumping a
+                // continuous, unfiltered stream (the failure mode this is meant to clean up
+                // after), it could otherwise never go quiet for a full 600ms and this would hang
+                // forever instead of surfacing the error.
+                withTimeoutOrNull(4_000) {
+                    while (withTimeoutOrNull(600) { transport.incoming.receive() } != null) { /* discard straggler */ }
+                }
                 throw IOException("No answer within ${timeoutMs / 1000.0} s. Check the adapter and that the ignition is on.")
             }
             val reply = buf.toString().replace(">", "").lines().map { it.trim() }
