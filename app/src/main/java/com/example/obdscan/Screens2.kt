@@ -17,6 +17,7 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import java.io.File
 import androidx.compose.ui.graphics.Color
+
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -26,6 +27,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.obdscan.obd.CodeKind
 import com.example.obdscan.obd.FuelType
+import com.example.obdscan.obd.Finding
+import com.example.obdscan.obd.GuidedCheck
+import com.example.obdscan.obd.GuidedStep
+import kotlinx.coroutines.launch
 
 /**
  * Shares [text] via the usual Android chooser. Below ~400KB this packs it straight into the
@@ -48,10 +53,6 @@ private fun shareText(ctx: Context, text: String, filename: String, chooserTitle
     }
     ctx.startActivity(Intent.createChooser(send, chooserTitle))
 }
-import com.example.obdscan.obd.Finding
-import com.example.obdscan.obd.GuidedCheck
-import com.example.obdscan.obd.GuidedStep
-import kotlinx.coroutines.launch
 
 @Composable
 fun okColor() = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
