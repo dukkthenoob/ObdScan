@@ -209,37 +209,6 @@ fun VehicleProfilePage(vm: ObdViewModel) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-
-        HorizontalDivider()
-        PsaCmmSection(vm)
-    }
-}
-
-@Composable
-private fun PsaCmmSection(vm: ObdViewModel) {
-    Text("PSA engine ECU (experimental)", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "For Citroën/Peugeot/DS diesels only. Unlike the search above, this doesn't use OBDb - it speaks the " +
-            "PSA engine ECU's own protocol directly, using identifiers published by the open PSA-RE project. " +
-            "That project only documents two specific ECUs (“SID803” and “SID803A”); if your car's ECU isn't " +
-            "one of those two exactly, the same request is still tried as a best guess, but anything it returns " +
-            "will be marked unconfirmed rather than shown as verified.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (vm.psaLiveEnabled) {
-        Text(
-            "Connected - these readings now refresh automatically on the Live tab, below the main table, " +
-                "rather than here.",
-            style = MaterialTheme.typography.bodySmall, color = okColor(),
-        )
-    } else {
-        Button(onClick = { vm.readPsaCmm() }, enabled = !vm.psaBusy) {
-            Text(if (vm.psaBusy) "Reading…" else "Try PSA engine ECU read")
-        }
-        // Once this succeeds, vm.psaLiveEnabled flips on and the Live tab takes over refreshing it -
-        // this button only exists to make that first, possibly slow, contact attempt on demand,
-        // instead of every car paying for it on every live-data cycle (see psaLiveEnabled's comment).
-        vm.psaResult?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 

@@ -184,6 +184,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         deviceName = name
         message = null
         conn = Conn.CONNECTED
+        detectPsa()
         viewModelScope.launch {
             loadCodes().join(); loadOverview().join()
             try { addScan(makeSnapshot("scan")) }
@@ -242,7 +243,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         caps = null; mode06 = null; vehicleCheck = null
         overview = null; modules.clear(); scanProgress = null; scanBusy = false; systemsSupported = null
         battery = BatteryResult(); batteryRunning = false; batteryMsg = ""
-        psaResult = null; psaBusy = false; psaLiveEnabled = false
+        psaResult = null; psaBusy = false; psaLiveEnabled = false; psaDetected = false
     }
 
     fun loadCodes() = viewModelScope.launch {
@@ -424,6 +425,15 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
      */
     var psaLiveEnabled by mutableStateOf(false)
         private set
+
+    /** True once the cheap presence check ([detectPsa]) finds a PSA engine ECU on this connection. */
+    var psaDetected by mutableStateOf(false)
+        private set
+
+    /** Runs once per connection, in the background, so the Live tab's PSA button only ever shows up on a car that actually has one. */
+    private fun detectPsa() = viewModelScope.launch {
+        psaDetected = try { session.detectPsaEcu() } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+    }
 
     fun readPsaCmm() = viewModelScope.launch {
         psaBusy = true; psaResult = null

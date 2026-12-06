@@ -565,34 +565,49 @@ fun LivePage(vm: ObdViewModel) {
                     }
                 }
             }
-            vm.psaResult?.let { r ->
+            if (vm.psaDetected) {
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Text(
                     "Engine ECU (PSA, experimental)", style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                 )
-                if (r.values.isEmpty()) {
+                if (!vm.psaLiveEnabled) {
+                    // Detected (something answers at the PSA address), but not yet actually read:
+                    // this first, slower read is still a deliberate tap, not automatic - see
+                    // psaLiveEnabled's doc comment for why. Once it succeeds, this button is
+                    // replaced by the continuously-refreshing readings below.
                     Text(
-                        r.error ?: "Reading…",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        "A PSA/Citroën/Peugeot-style engine ECU answered on this car.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
-                    Text(
-                        if (r.confirmed) "Confirmed - part number ${r.softwareReference} matches a documented SID803/SID803A ECU."
-                        else "* Unconfirmed - part number ${r.softwareReference ?: "unknown"} isn't one PSA-RE documents, " +
-                            "so these numbers come from a related ECU's layout and may be wrong for your car.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (r.confirmed) ok else MaterialTheme.colorScheme.error,
-                    )
-                    Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                        r.values.forEach { (name, value, unit) ->
-                            val shown = if (value == Math.rint(value)) "%.0f".format(value) else "%.2f".format(value)
-                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                Text((if (r.confirmed) "" else "* ") + name, Modifier.weight(0.6f), style = MaterialTheme.typography.bodySmall)
-                                Text("$shown $unit", Modifier.weight(0.4f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Button(onClick = { vm.readPsaCmm() }, enabled = !vm.psaBusy) {
+                        Text(if (vm.psaBusy) "Reading…" else "Read PSA engine ECU")
+                    }
+                    vm.psaResult?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                } else vm.psaResult?.let { r ->
+                    if (r.values.isEmpty()) {
+                        Text(
+                            r.error ?: "Reading…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Text(
+                            if (r.confirmed) "Confirmed - part number ${r.softwareReference} matches a documented SID803/SID803A ECU."
+                            else "* Unconfirmed - part number ${r.softwareReference ?: "unknown"} isn't one PSA-RE documents, " +
+                                "so these numbers come from a related ECU's layout and may be wrong for your car.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (r.confirmed) ok else MaterialTheme.colorScheme.error,
+                        )
+                        Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                            r.values.forEach { (name, value, unit) ->
+                                val shown = if (value == Math.rint(value)) "%.0f".format(value) else "%.2f".format(value)
+                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                    Text((if (r.confirmed) "" else "* ") + name, Modifier.weight(0.6f), style = MaterialTheme.typography.bodySmall)
+                                    Text("$shown $unit", Modifier.weight(0.4f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
                 }
