@@ -33,6 +33,10 @@ object CommandWhitelist {
         Regex("^ATCM7FF$"),                   // CAN mask
         Regex("^ATCF688$"),                   // CAN filter: PSA engine ECU response header
         Regex("^ATCAF1$"),                    // CAN auto-formatting on
+        Regex("^ATCAF0$"),                    // CAN auto-formatting off - this adapter's actual
+                                               // default; must be restored after the PSA probe
+                                               // turns it on, or every normal command afterward
+                                               // comes back as raw, unparseable garbage
         Regex("^ATCFC1$"),                    // flow control on
         Regex("^ATCFC0$"),                    // flow control off (cleanup)
         Regex("^ATCM000$"),                   // CAN mask reopened to accept all (cleanup)

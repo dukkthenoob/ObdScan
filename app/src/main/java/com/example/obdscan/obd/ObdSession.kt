@@ -369,7 +369,14 @@ class ObdSession(private val transport: ObdTransport) {
             return PsaCmmResult(confirmed, softwareRef, values)
         } finally {
             withContext(NonCancellable) {
-                runCatching { send("ATCFC0"); send("ATCM000"); send("ATCF000"); send("ATSH7DF") }
+                // ATCAF0 matters as much as the rest of this reset: this adapter defaults to CAN
+                // auto-formatting OFF (confirmed from real captures - ordinary live-data replies
+                // use the manual multi-frame format this app expects). The probe above turns it ON
+                // (ATCAF1) to simplify reading the session reply; without resetting it back here,
+                // every normal command after running this probe comes back as raw, garbled frames
+                // instead of a clean parsed reply - confirmed from a real session where this ran for
+                // over a minute and never recovered on its own.
+                runCatching { send("ATCFC0"); send("ATCM000"); send("ATCF000"); send("ATCAF0"); send("ATSH7DF") }
             }
         }
     }
