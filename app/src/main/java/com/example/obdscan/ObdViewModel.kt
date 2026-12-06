@@ -23,6 +23,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,6 +49,19 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private val liveValues = mutableMapOf<Int, Double?>()
     private var liveCycle = 0
+
+    /**
+     * The adapter is a single serial link: only one command sequence may be in flight at a time.
+     * Each of [send]'s own calls is already individually safe, but several of our operations are
+     * MULTI-command sequences that temporarily repoint the adapter's header/filter state (the PSA
+     * probes, the module scan) - if another coroutine's commands land in the middle of one of
+     * those sequences, the adapter answers with its state pointed at the wrong module, and once
+     * confused can start dumping raw, unfiltered CAN frames instead of normal replies (confirmed
+     * from a real debug log: this happened when the just-connected PSA-detect probe raced the
+     * Codes/Overview tabs' own loads, and the adapter never recovered for the rest of the drive).
+     * Every top-level operation that talks to [session] acquires this before doing so.
+     */
+    private val opLock = Mutex()
 
     var conn by mutableStateOf(Conn.DISCONNECTED)
         private set
@@ -216,10 +231,12 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                 delay(2_000)
                 try {
                     transport.connect(d)
-                    session.initialise()
-                    supported = session.supportedPids()
-                    check(supported.isNotEmpty()) { "no answer from the car" }
-                    session.probeFeatures()
+                    opLock.withLock {
+                        session.initialise()
+                        supported = session.supportedPids()
+                        check(supported.isNotEmpty()) { "no answer from the car" }
+                        session.probeFeatures()
+                    }
                     ok = true
                     break
                 } catch (e: CancellationException) { throw e
@@ -249,8 +266,10 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     fun loadCodes() = viewModelScope.launch {
         codesLoading = true; error = null
         try {
-            mil = session.readMil()
-            for (k in CodeKind.entries) codes[k] = session.readCodes(k)
+            opLock.withLock {
+                mil = session.readMil()
+                for (k in CodeKind.entries) codes[k] = session.readCodes(k)
+            }
             codesLoading = false
             val all = codes.values.flatten().distinct()
             if (all.isNotEmpty()) {
@@ -264,11 +283,13 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     fun loadFreeze() = viewModelScope.launch {
         freezeLoading = true; error = null
         try {
-            val dtc = session.freezeFrameDtc()
-            freezeRows = if (dtc == null) emptyList() else Pids.all.filter { it.pid in supported }.mapNotNull { def ->
-                session.readPid(def.pid, freezeFrame = true)?.let { def.name to def.format(it) }
+            opLock.withLock {
+                val dtc = session.freezeFrameDtc()
+                freezeRows = if (dtc == null) emptyList() else Pids.all.filter { it.pid in supported }.mapNotNull { def ->
+                    session.readPid(def.pid, freezeFrame = true)?.let { def.name to def.format(it) }
+                }
+                freezeDtc = dtc; freezeLoaded = true
             }
-            freezeDtc = dtc; freezeLoaded = true
         } catch (e: Exception) { error = e.message } finally { freezeLoading = false }
     }
 
@@ -281,7 +302,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val defs = Pids.all.filter { it.pid in supported }
             liveCycle++
-            val got = session.readPids(defs.map { it.pid })
+            val got = opLock.withLock { session.readPids(defs.map { it.pid }) }
             for (def in defs) liveValues[def.pid] = got[def.pid]?.let { def.value(it) }
 
             if (graphPids.isNotEmpty()) {
@@ -324,7 +345,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Refreshes [psaResult] in place, without disturbing the main live-data error state on failure. */
     private suspend fun pollPsaOnce() {
-        try { psaResult = session.readPsaCmm() }
+        try { psaResult = opLock.withLock { session.readPsaCmm() } }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { /* keep showing the last good reading rather than blank the section */ }
     }
@@ -333,7 +354,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun pollExtendedOnce() {
         val rows = mutableListOf<LiveRow>()
         for (cmd in extCommands) {
-            val data = try { session.readExtended(cmd.hdr, cmd.did) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            val data = try { opLock.withLock { session.readExtended(cmd.hdr, cmd.did) } } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             for (sig in cmd.signals) {
                 rows += LiveRow(
                     name = sig.name,
@@ -367,13 +388,15 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadOverview() = viewModelScope.launch {
         try {
-            overview = Overview(
-                session.readVin(), session.readVoltage(), session.readReadiness(),
-                runCatching { session.readCalibrationId() }.getOrNull(),
-                runCatching { session.readCvn() }.getOrNull(),
-                runCatching { session.readEcuName() }.getOrNull(),
-                runCatching { session.readFuelTypePid() }.getOrNull(),
-            )
+            opLock.withLock {
+                overview = Overview(
+                    session.readVin(), session.readVoltage(), session.readReadiness(),
+                    runCatching { session.readCalibrationId() }.getOrNull(),
+                    runCatching { session.readCvn() }.getOrNull(),
+                    runCatching { session.readEcuName() }.getOrNull(),
+                    runCatching { session.readFuelTypePid() }.getOrNull(),
+                )
+            }
         }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = e.message }
@@ -432,12 +455,12 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Runs once per connection, in the background, so the Live tab's PSA button only ever shows up on a car that actually has one. */
     private fun detectPsa() = viewModelScope.launch {
-        psaDetected = try { session.detectPsaEcu() } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+        psaDetected = try { opLock.withLock { session.detectPsaEcu() } } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
     }
 
     fun readPsaCmm() = viewModelScope.launch {
         psaBusy = true; psaResult = null
-        try { psaResult = session.readPsaCmm() }
+        try { psaResult = opLock.withLock { session.readPsaCmm() } }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { psaResult = ObdSession.PsaCmmResult(false, null, emptyList(), e.message) }
         finally {
@@ -449,7 +472,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- Guided checks
     /** One-off read of a few live values (only the ones the car supports). */
     suspend fun snapshot(pids: List<Int>): Map<Int, Double> {
-        val got = session.readPids(pids.filter { it in supported })
+        val got = opLock.withLock { session.readPids(pids.filter { it in supported }) }
         return got.mapNotNull { (pid, raw) -> Pids.byId[pid]?.value(raw)?.let { pid to it } }.toMap()
     }
 
@@ -468,12 +491,14 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         scanJob = viewModelScope.launch {
             scanBusy = true; error = null; modules.clear()
             try {
-                if (!session.isCan11()) { systemsSupported = false; return@launch }
-                systemsSupported = true
-                scanProgress = 0f
-                val found = session.discoverModules(thorough) { i, n -> scanProgress = i.toFloat() / n }
-                modules.addAll(found.map { ModuleEntry(it) })
-                if (found.isEmpty()) error = "No modules answered."
+                opLock.withLock {
+                    if (!session.isCan11()) { systemsSupported = false; return@withLock }
+                    systemsSupported = true
+                    scanProgress = 0f
+                    val found = session.discoverModules(thorough) { i, n -> scanProgress = i.toFloat() / n }
+                    modules.addAll(found.map { ModuleEntry(it) })
+                    if (found.isEmpty()) error = "No modules answered."
+                }
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { error = e.message
             } finally { scanProgress = null; scanBusy = false }
@@ -494,7 +519,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                     val m = modules[i]
                     if (!m.selected) continue
                     modules[i] = m.copy(state = "Reading…", dtcs = emptyList())
-                    val r = try { session.readModuleDtcs(m.id) }
+                    val r = try { opLock.withLock { session.readModuleDtcs(m.id) } }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { ModuleRead(null, listOf("error: ${e.message}")) }
                     val d = r.dtcs
@@ -801,7 +826,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Safety checks shown in the clear-codes dialog. Any result with ok == false blocks clearing. */
-    suspend fun clearChecks(): List<Finding> {
+    suspend fun clearChecks(): List<Finding> = opLock.withLock {
         val out = mutableListOf<Finding>()
         val got = session.readPids(listOf(0x0C, 0x0D).filter { it in supported })
         val rpm = got[0x0C]?.let { Pids.byId[0x0C]?.value(it) }
@@ -816,7 +841,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         val v = session.readVoltage()
         out += if (v == null) Finding("Battery voltage", "unknown", null, "Couldn't read the voltage.")
         else Finding("Battery voltage", "%.1f V".format(v), v >= 11.5, if (v >= 11.5) "Fine." else "Too low to clear codes safely. Charge the battery first.")
-        return out
+        out
     }
 
     fun clearCodes() {
@@ -825,7 +850,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if (clearChecks().any { it.ok == false }) { clearMsg = "Conditions changed, so nothing was cleared. Check the car and try again."; return@launch }
                 addScan(makeSnapshot("clear")) // saved BEFORE anything is cleared
-                if (!session.clearCodes()) { clearMsg = "The car did not confirm the request. Nothing was changed."; return@launch }
+                if (!opLock.withLock { session.clearCodes() }) { clearMsg = "The car did not confirm the request. Nothing was changed."; return@launch }
                 clearMsg = "Codes cleared. A snapshot of the codes and freeze frame was saved first (see Scan history)."
                 freezeLoaded = false; freezeDtc = null; freezeRows = emptyList()
                 loadCodes().join(); loadOverview().join()
@@ -897,7 +922,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMode06() {
         viewModelScope.launch {
             mode06Busy = true; mode06Progress = 0f; error = null
-            try { mode06 = session.readMode06 { mode06Progress = it } }
+            try { mode06 = opLock.withLock { session.readMode06 { mode06Progress = it } } }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message }
             finally { mode06Busy = false }
