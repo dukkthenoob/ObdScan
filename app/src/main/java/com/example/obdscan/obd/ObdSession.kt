@@ -320,6 +320,17 @@ class ObdSession(private val transport: ObdTransport) {
             send("ATFCSH%03X".format(PsaCmm.REQUEST_HDR))
             send("ATFCSM1")
 
+            // The real EOBD Facile capture sends two throwaway requests before the session
+            // command: a legacy bare "81" (StartCommunication - this ECU answers it positively,
+            // and apparently needs to see it before it will answer anything else), then "1003"
+            // (the standard UDS extended-session request, which this ECU actually *rejects* with
+            // a negative response, but still needs to have been asked). Skipping straight to the
+            // PSA-specific 10C0 - which is what this app did before - got a clean NO DATA every
+            // time, even with the identical header/filter/flow-control setup above. Neither
+            // reply is used for anything; this is purely about the ECU having seen them first.
+            runCatching { send("81") }
+            runCatching { send("1003") }
+
             val sessionLines = reassemble(send("10%02X".format(PsaCmm.SESSION), 4_000))
             val sessionOk = sessionLines.any { it.startsWith("50%02X".format(PsaCmm.SESSION)) }
             if (!sessionOk) {

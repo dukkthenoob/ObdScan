@@ -40,6 +40,13 @@ object CommandWhitelist {
         Regex("^ATFCSD300000$"),              // flow-control data template
         Regex("^ATFCSH6A8$"),                 // flow-control header
         Regex("^ATFCSM1$"),                   // flow-control mode
+        Regex("^81$"),                        // legacy StartCommunication "wake up" - sent before
+                                               // the session request; confirmed from the real
+                                               // capture that this ECU won't answer 10C0 cold
+        Regex("^1003$"),                      // UDS DiagnosticSessionControl (extended session) -
+                                               // also sent before 10C0 in the real capture; this
+                                               // ECU answers it with a negative response (7F 10 12)
+                                               // but still needs to see it first
         Regex("^10C0$"),                      // KWP2000-PSA: start "PSA diagnostic session"
         Regex("^21(?:FE|C8|CC|C6|C5|C4|C0|B0)$"), // KWP2000-PSA ReadDataByLocalIdentifier: only the
                                                // specific identifiers confirmed from the real capture
