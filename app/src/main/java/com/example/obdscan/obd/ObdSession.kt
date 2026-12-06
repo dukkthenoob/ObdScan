@@ -137,7 +137,11 @@ class ObdSession(private val transport: ObdTransport) {
         // session spans a whole drive, not just until the next dropped connection. This is purely
         // diagnostic record-keeping of what was already sent/received - it never changes what the
         // app sends to the car.
-        private const val MAX_LOG = 6_000
+        // At the live-data polling rate (several commands per ~300ms), 6,000 entries was only
+        // ~6-7 minutes of buffer - nowhere near a commute. 60,000 covers roughly an hour at the
+        // same rate, for a modest ~6-9MB of memory (each entry is just a timestamp and two short
+        // strings), which is fine for a feature that's only ever active while actually connected.
+        private const val MAX_LOG = 60_000
         private val logStart = System.nanoTime()
         private val _log = mutableListOf<LogEntry>()
 

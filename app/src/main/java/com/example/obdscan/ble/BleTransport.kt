@@ -17,7 +17,7 @@ import java.util.UUID
 /** BLE link to the adapter. Finds the notify + write characteristics itself, so no UUIDs are hard-coded. */
 @SuppressLint("MissingPermission") // permissions are requested in MainActivity before any call here
 class BleTransport(private val context: Context) : ObdTransport {
-    override val incoming: Channel<String> = Channel(Channel.UNLIMITED)
+    override var incoming: Channel<String> = Channel(Channel.UNLIMITED)
     var onLog: (String) -> Unit = {}
     var onDisconnected: () -> Unit = {}
 
@@ -45,6 +45,12 @@ class BleTransport(private val context: Context) : ObdTransport {
 
     suspend fun connect(device: BluetoothDevice) {
         ready = CompletableDeferred()
+        // Fresh channel on every (re)connect attempt: a brief radio hiccup (e.g. the phone
+        // switching networks) can leave stale or duplicated BLE notifications queued from the
+        // old link. Without this, those leftover bytes get read as part of the NEXT command's
+        // reply once reconnected, silently corrupting it (garbled live-data values) until the
+        // backlog happens to drain on its own.
+        incoming = Channel(Channel.UNLIMITED)
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
         try { withTimeout(15_000) { ready.await() } }
         catch (e: TimeoutCancellationException) { throw IOException("Timed out connecting to the adapter") }

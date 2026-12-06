@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.obdscan"
         minSdk = 33   // personal app for a current phone: lets us use the modern BLE API only
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.1.15"
+        versionCode = 17
+        versionName = "0.1.16"
     }
     // Lets code read BuildConfig.VERSION_NAME, used by the update checker to compare
     // against the latest GitHub release.
@@ -46,6 +46,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.13.1") // FileProvider, for sharing large text as a file
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 }

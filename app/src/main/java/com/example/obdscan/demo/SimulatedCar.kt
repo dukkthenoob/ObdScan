@@ -93,7 +93,7 @@ private fun encodeDtc(code: String): Int {
  * app (parsing, whitelist, module scan, battery test...) runs exactly as it would on a real car.
  */
 class SimulatedCar(private val scenario: DemoScenario) : ObdTransport {
-    override val incoming = Channel<String>(Channel.UNLIMITED)
+    override var incoming = Channel<String>(Channel.UNLIMITED)
 
     private val spec = specFor(scenario)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

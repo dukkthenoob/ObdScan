@@ -12,7 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.content.Context
 import android.content.Intent
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +26,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.obdscan.obd.CodeKind
 import com.example.obdscan.obd.FuelType
+
+/**
+ * Shares [text] via the usual Android chooser. Below ~400KB this packs it straight into the
+ * Intent as before (so a short report still pastes in as plain text everywhere). Above that, it
+ * writes the text to a cache file and shares a content:// URI instead - packing a large string
+ * into an Intent extra hits a Binder transaction limit (~1MB, and other things share that budget
+ * too) and fails *silently*: startActivity doesn't throw, the chooser just doesn't do anything.
+ * That's what was happening with the multi-thousand-line debug log export.
+ */
+private fun shareText(ctx: Context, text: String, filename: String, chooserTitle: String) {
+    val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain" }
+    if (text.toByteArray(Charsets.UTF_8).size < 400_000) {
+        send.putExtra(Intent.EXTRA_TEXT, text)
+    } else {
+        val dir = File(ctx.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, filename).apply { writeText(text) }
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+        send.putExtra(Intent.EXTRA_STREAM, uri)
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(Intent.createChooser(send, chooserTitle))
+}
 import com.example.obdscan.obd.Finding
 import com.example.obdscan.obd.GuidedCheck
 import com.example.obdscan.obd.GuidedStep
@@ -427,13 +452,7 @@ fun ReportPage(vm: ObdViewModel) {
         }
         if (vm.report.isNotBlank()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, vm.report)
-                    }
-                    ctx.startActivity(Intent.createChooser(send, "Send report"))
-                }) { Text("Share to Claude") }
+                Button(onClick = { shareText(ctx, vm.report, "obdscan-report.txt", "Send report") }) { Text("Share to Claude") }
                 OutlinedButton(onClick = { clipboard.setText(AnnotatedString(vm.report)) }) { Text("Copy") }
             }
             Card(Modifier.fillMaxWidth()) {
@@ -459,12 +478,7 @@ fun ReportPage(vm: ObdViewModel) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                val text = vm.exportDebugLog(includeVinInDebug)
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, text)
-                }
-                ctx.startActivity(Intent.createChooser(send, "Send debug log"))
+                shareText(ctx, vm.exportDebugLog(includeVinInDebug), "obdscan-debug-log.txt", "Send debug log")
             }, enabled = vm.debugLogCount > 0) { Text("Share to Claude") }
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(vm.exportDebugLog(includeVinInDebug))) }, enabled = vm.debugLogCount > 0) {
                 Text("Copy")
