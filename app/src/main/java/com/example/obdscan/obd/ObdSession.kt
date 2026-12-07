@@ -408,13 +408,22 @@ class ObdSession(private val transport: ObdTransport) {
                 // ordinary command still came back as garbage and never recovered - because by
                 // then the adapter was wide open to the whole bus with headers off, so any
                 // frame from any module could arrive first and get mistaken for the reply.
-                // Restoring the standard 11-bit OBD-II functional response window (7E8-7EF,
-                // mask 7F8 / filter 7E8) instead - the same range every OBD tool expects ECU
-                // replies on - puts it back to what normal (non-PSA) operation already assumes.
+                // The first fix - restoring the "standard" 11-bit OBD-II functional response
+                // window (mask 7F8 / filter 7E8) - turned out to be a guess that doesn't hold
+                // for every car: confirmed from a real debug log where that restore completed
+                // perfectly cleanly (all "OK"), yet the engine ECU - which had answered every
+                // single query correctly for the first 26+ seconds of the same drive, before the
+                // PSA probe ever ran - then stopped answering ordinary PID requests, going from
+                // live data to a clean negative response and then NO DATA for the rest of the
+                // session. Headers are off (ATH0), so this app never actually sees the real
+                // response CAN ID in any log - assuming it's exactly 7E8 was unverifiable, and
+                // it apparently isn't, for this adapter/car. Rather than guess a third hardcoded
+                // mask/filter pair, re-run the same ATSP0 protocol auto-detection used once at
+                // connect time, which is the one thing already proven - for dozens of seconds on
+                // this exact drive - to pick filtering that lets the engine ECU answer normally.
                 runCatching {
                     send("ATCFC0"); delay(30)
-                    send("ATCM7F8"); delay(30)
-                    send("ATCF7E8"); delay(30)
+                    send("ATSP0"); delay(30)
                     send("ATCAF0"); delay(30)
                     send("ATSH7DF"); delay(30)
                 }
