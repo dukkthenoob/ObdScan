@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.obdscan"
         minSdk = 33   // personal app for a current phone: lets us use the modern BLE API only
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.1.24"
+        versionCode = 26
+        versionName = "0.1.25"
     }
     // Lets code read BuildConfig.VERSION_NAME, used by the update checker to compare
     // against the latest GitHub release.

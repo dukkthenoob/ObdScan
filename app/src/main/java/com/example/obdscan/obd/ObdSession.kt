@@ -399,10 +399,22 @@ class ObdSession(private val transport: ObdTransport) {
                 // every normal command after running this probe comes back as raw, garbled frames
                 // instead of a clean parsed reply - confirmed from a real session where this ran for
                 // over a minute and never recovered on its own.
+                // ATCM000/ATCF000 ("reset" the mask/filter to all zeros) was the real bug here,
+                // confirmed from a real debug log: a mask of 000 means "don't check any bits",
+                // which combined with a filter of 000 is the documented ELM327 way to accept
+                // EVERY CAN ID on the bus, not "no custom filter" - it does not restore the
+                // adapter's normal automatic filtering. That log showed the probe and its own
+                // teardown complete perfectly cleanly, "OK" on every line, and the very next
+                // ordinary command still came back as garbage and never recovered - because by
+                // then the adapter was wide open to the whole bus with headers off, so any
+                // frame from any module could arrive first and get mistaken for the reply.
+                // Restoring the standard 11-bit OBD-II functional response window (7E8-7EF,
+                // mask 7F8 / filter 7E8) instead - the same range every OBD tool expects ECU
+                // replies on - puts it back to what normal (non-PSA) operation already assumes.
                 runCatching {
                     send("ATCFC0"); delay(30)
-                    send("ATCM000"); delay(30)
-                    send("ATCF000"); delay(30)
+                    send("ATCM7F8"); delay(30)
+                    send("ATCF7E8"); delay(30)
                     send("ATCAF0"); delay(30)
                     send("ATSH7DF"); delay(30)
                 }
