@@ -520,7 +520,14 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         for (attempt in 1..3) {
             try {
                 transport.close()
-                delay(500)
+                // This 300ms is the only part of the reconnect gap this app controls - checked
+                // BleTransport.connect()/close() themselves and neither adds any artificial delay
+                // of its own. Android's BLE stack is known to misbehave if a new connectGatt() is
+                // issued before the previous disconnect/close has actually settled, so this still
+                // leaves it a moment rather than racing it at 0ms. The remaining ~1s or so seen in
+                // real logs is genuine GATT negotiation time on the adapter/phone's BLE stack, not
+                // something sitting in this app's code to trim further.
+                delay(300)
                 transport.connect(d)
                 session.initialise()
                 supported = session.supportedPids()

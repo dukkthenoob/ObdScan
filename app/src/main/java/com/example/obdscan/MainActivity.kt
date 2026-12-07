@@ -486,6 +486,13 @@ fun LivePage(vm: ObdViewModel) {
         }
     }
     val ok = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
+    // Replaces the whole page - not shown alongside the normal table, which would otherwise sit
+    // there frozen and unreadable for as long as this is open (explicit ask: no leftover data,
+    // a clean uncluttered window). Covers starting and stopping too, not just the steady state -
+    // psaSessionActive only flips true/false right when open/close actually finish, so gating on
+    // psaBusy as well keeps this showing through both transitions instead of flashing the stale
+    // table in between.
+    if (vm.psaBusy || vm.psaSessionActive) { PsaSessionPage(vm, ok); return }
     var helpRow by remember { mutableStateOf<LiveRow?>(null) }
     var view by rememberSaveable { mutableStateOf("table") } // "table" or "graph"
     Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -576,60 +583,15 @@ fun LivePage(vm: ObdViewModel) {
                 }
             }
             run {
+                // Just the entry point - once a session is starting, open or stopping,
+                // PsaSessionPage takes over the whole screen instead (see the gate at the top
+                // of LivePage), so nothing here needs to handle that state.
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
-                Text(
-                    "Engine ECU (PSA, experimental)", style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                )
-                if (!vm.psaSessionActive) {
-                    // A manual, explicit tap, not automatic - confirmed from real debug logs that
-                    // this probe's AT-command burst reliably leaves the adapter unresponsive for
-                    // whatever follows it, so it only ever runs when someone actually asks for it,
-                    // never as part of connecting (which used to run it automatically for every
-                    // car, PSA or not, and broke ordinary Codes/Overview/live-data loading).
-                    Text(
-                        "Only on a PSA/Citroën/Peugeot diesel. This switches the adapter to that " +
-                            "ECU's own mode, so ordinary readings pause while it's open - tap Stop " +
-                            "when done and the app reconnects and goes back to normal on its own.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = { vm.startPsaSession() }, enabled = !vm.psaBusy) {
-                        Text(if (vm.psaBusy) "Connecting…" else "Start PSA engine ECU session")
-                    }
-                    vm.psaSessionInfo?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                } else {
-                    val r = vm.psaSessionInfo
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (r?.confirmed == true) "Confirmed - part number ${r.softwareReference} matches a documented SID803/SID803A ECU."
-                            else "* Unconfirmed - part number ${r?.softwareReference ?: "unknown"} isn't one PSA-RE documents, " +
-                                "so these numbers come from a related ECU's layout and may be wrong for your car.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (r?.confirmed == true) ok else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { vm.stopPsaSession() }, enabled = !vm.psaBusy) {
-                            Text(if (vm.psaBusy) "Stopping…" else "Stop")
-                        }
-                    }
-                    if (vm.psaValues.isEmpty()) {
-                        Text(
-                            "Reading…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                        )
-                    } else {
-                        Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                            vm.psaValues.forEach { (name, value, unit) ->
-                                val shown = if (value == Math.rint(value)) "%.0f".format(value) else "%.2f".format(value)
-                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                    Text((if (r?.confirmed == true) "" else "* ") + name, Modifier.weight(0.6f), style = MaterialTheme.typography.bodySmall)
-                                    Text("$shown $unit", Modifier.weight(0.4f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                        }
-                    }
+                TextButton(onClick = { vm.startPsaSession() }, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Start PSA engine ECU session (experimental)")
                 }
+                vm.psaSessionInfo?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         } else {
             if (vm.graphPids.isEmpty()) {
@@ -653,6 +615,69 @@ fun LivePage(vm: ObdViewModel) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Full-screen view for a PSA engine-ECU session: starting, live, and stopping all land here
+ * (see the gate in [LivePage]), so there's never stale generic-PID data left on screen behind
+ * it. Kept deliberately minimal - status line, Stop button, the live values, and the one
+ * warning/disclaimer line pushed to the very bottom, out of the way, rather than mixed in with
+ * the readings.
+ */
+@Composable
+private fun PsaSessionPage(vm: ObdViewModel, ok: Color) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        if (!vm.psaSessionActive) {
+            // Starting (before the session is confirmed open) or stopping-and-reconnected-away-
+            // from (psaBusy clears only after stopPsaSession's reconnect finishes).
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(
+                    if (vm.psaBusy) "Connecting…" else (vm.psaSessionInfo?.error ?: "Reading…"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            val r = vm.psaSessionInfo
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Engine ECU (PSA)", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { vm.stopPsaSession() }, enabled = !vm.psaBusy) {
+                    Text(if (vm.psaBusy) "Stopping…" else "Stop")
+                }
+            }
+            Text(
+                if (r?.confirmed == true) "Confirmed - part number ${r.softwareReference} matches a documented SID803/SID803A ECU."
+                else "* Unconfirmed - part number ${r?.softwareReference ?: "unknown"} isn't one PSA-RE documents, " +
+                    "so these numbers come from a related ECU's layout and may be wrong for your car.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (r?.confirmed == true) ok else MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+            )
+            if (vm.psaValues.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("Reading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    vm.psaValues.forEach { (name, value, unit) ->
+                        val shown = if (value == Math.rint(value)) "%.0f".format(value) else "%.2f".format(value)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text((if (r?.confirmed == true) "" else "* ") + name, Modifier.weight(0.6f))
+                            Text("$shown $unit", Modifier.weight(0.4f), fontWeight = FontWeight.SemiBold)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+        // Pushed to the very bottom, de-emphasized - explicitly requested ("I'll know it's
+        // there") rather than removed outright.
+        Text(
+            "This switches the adapter to this ECU's own mode, so ordinary readings pause while " +
+                "it's open. Tap Stop when done - the app reconnects and goes back to normal on its own.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp),
+        )
     }
 }
 
