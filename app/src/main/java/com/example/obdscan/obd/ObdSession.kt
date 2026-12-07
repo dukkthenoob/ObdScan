@@ -408,26 +408,25 @@ class ObdSession(private val transport: ObdTransport) {
                 // ordinary command still came back as garbage and never recovered - because by
                 // then the adapter was wide open to the whole bus with headers off, so any
                 // frame from any module could arrive first and get mistaken for the reply.
-                // Two earlier guesses at a CAN mask/filter restore (all-zero, then the "standard"
-                // 7F8/7E8 window) both left the engine ECU unable to answer afterward, and so did
-                // re-running ATSP0 to force full protocol re-detection - confirmed from a real
-                // debug log where ATSP0 completed cleanly yet the exact same failure recurred:
-                // 01 04 (PID 04, alone or grouped with others) came back as a clean negative
-                // response "7F 04 22", then NO DATA for everything else. That response is not
-                // garbage or a filter miss - it's a well-formed UDS negative response, and NRC
-                // 0x22 is literally "conditions not correct", the standard answer an ECU gives
-                // when a request doesn't fit its current diagnostic session. The probe above
-                // explicitly puts this ECU into an extended/manufacturer session with UDS
-                // DiagnosticSessionControl (1003, then 10C0) - but the teardown never told it to
-                // leave that session again before this app resumed sending it plain OBD-II Mode 01
-                // requests. CAN masks and protocol detection are adapter-side state; a diagnostic
-                // session is ECU-side state, and only the ECU can clear it. So the fix is UDS's own
-                // documented way to do that: send DiagnosticSessionControl back to session 0x01
-                // (default) while still addressed to the ECU (6A8/688), before touching anything
-                // else - rather than a further guess about CAN filtering, which was never the
-                // actual problem.
+                // Two earlier guesses at a CAN mask/filter restore, and separately forcing a full
+                // ATSP0 protocol re-detect, all left the engine ECU answering every ordinary PID
+                // request afterward with a clean negative response "7F 04 22" (NRC 0x22,
+                // "conditions not correct") then NO DATA - confirmed from real debug logs. That
+                // response isn't filter noise - it's the ECU saying a request doesn't fit the
+                // diagnostic session it's currently in, which the probe above puts it into via
+                // "10C0" and never explicitly ends.
+                // The next attempt sent UDS DiagnosticSessionControl back to the default session
+                // ("1001") to end it - also confirmed wrong, from a real log: this ECU rejects
+                // "1001" with "7F1012" (subfunction not supported), the exact same rejection it has
+                // always given "1003" at the start of the probe. That's the tell that this ECU does
+                // not implement standard UDS session subfunctions at all; "10C0" only ever worked
+                // because 0xC0 is a manufacturer-specific session value, not because SID 0x10 itself
+                // is supported generically. This is KWP2000 (ISO 14230), not UDS - the code's own
+                // long-standing comment on "10C0" already said so - and KWP2000 has its own,
+                // separate service for ending a session: 0x20 (StopDiagnosticSession, no
+                // subfunction), not another SID 0x10 attempt.
                 runCatching {
-                    send("1001"); delay(30)
+                    send("20"); delay(30)
                     send("ATCFC0"); delay(30)
                     send("ATSP0"); delay(30)
                     send("ATCAF0"); delay(30)
