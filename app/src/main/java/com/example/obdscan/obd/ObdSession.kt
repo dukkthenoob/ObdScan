@@ -408,20 +408,26 @@ class ObdSession(private val transport: ObdTransport) {
                 // ordinary command still came back as garbage and never recovered - because by
                 // then the adapter was wide open to the whole bus with headers off, so any
                 // frame from any module could arrive first and get mistaken for the reply.
-                // The first fix - restoring the "standard" 11-bit OBD-II functional response
-                // window (mask 7F8 / filter 7E8) - turned out to be a guess that doesn't hold
-                // for every car: confirmed from a real debug log where that restore completed
-                // perfectly cleanly (all "OK"), yet the engine ECU - which had answered every
-                // single query correctly for the first 26+ seconds of the same drive, before the
-                // PSA probe ever ran - then stopped answering ordinary PID requests, going from
-                // live data to a clean negative response and then NO DATA for the rest of the
-                // session. Headers are off (ATH0), so this app never actually sees the real
-                // response CAN ID in any log - assuming it's exactly 7E8 was unverifiable, and
-                // it apparently isn't, for this adapter/car. Rather than guess a third hardcoded
-                // mask/filter pair, re-run the same ATSP0 protocol auto-detection used once at
-                // connect time, which is the one thing already proven - for dozens of seconds on
-                // this exact drive - to pick filtering that lets the engine ECU answer normally.
+                // Two earlier guesses at a CAN mask/filter restore (all-zero, then the "standard"
+                // 7F8/7E8 window) both left the engine ECU unable to answer afterward, and so did
+                // re-running ATSP0 to force full protocol re-detection - confirmed from a real
+                // debug log where ATSP0 completed cleanly yet the exact same failure recurred:
+                // 01 04 (PID 04, alone or grouped with others) came back as a clean negative
+                // response "7F 04 22", then NO DATA for everything else. That response is not
+                // garbage or a filter miss - it's a well-formed UDS negative response, and NRC
+                // 0x22 is literally "conditions not correct", the standard answer an ECU gives
+                // when a request doesn't fit its current diagnostic session. The probe above
+                // explicitly puts this ECU into an extended/manufacturer session with UDS
+                // DiagnosticSessionControl (1003, then 10C0) - but the teardown never told it to
+                // leave that session again before this app resumed sending it plain OBD-II Mode 01
+                // requests. CAN masks and protocol detection are adapter-side state; a diagnostic
+                // session is ECU-side state, and only the ECU can clear it. So the fix is UDS's own
+                // documented way to do that: send DiagnosticSessionControl back to session 0x01
+                // (default) while still addressed to the ECU (6A8/688), before touching anything
+                // else - rather than a further guess about CAN filtering, which was never the
+                // actual problem.
                 runCatching {
+                    send("1001"); delay(30)
                     send("ATCFC0"); delay(30)
                     send("ATSP0"); delay(30)
                     send("ATCAF0"); delay(30)

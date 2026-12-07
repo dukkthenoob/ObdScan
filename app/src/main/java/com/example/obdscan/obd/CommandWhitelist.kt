@@ -39,11 +39,9 @@ object CommandWhitelist {
                                                // comes back as raw, unparseable garbage
         Regex("^ATCFC1$"),                    // flow control on
         Regex("^ATCFC0$"),                    // flow control off (cleanup)
-        Regex("^ATCM7F8$"),                   // CAN mask restored to the standard OBD-II response
-                                               // window after the PSA probe (cleanup) - ATCM000
-                                               // below turned out to mean "accept every CAN ID",
-                                               // not "no custom filter", so this replaced it
-        Regex("^ATCF7E8$"),                   // CAN filter restored to 7E8 (ECU replies 7E8-7EF)
+        Regex("^ATCM7F8$"),                   // (legacy, unused) CAN mask restore attempt - turned
+                                               // out not to match every car's real auto filtering
+        Regex("^ATCF7E8$"),                   // (legacy, unused) CAN filter restore attempt - see above
         Regex("^ATCM000$"),                   // (legacy, unused) CAN mask reopened to accept all
         Regex("^ATCF000$"),                   // (legacy, unused) CAN filter reopened to accept all
         Regex("^ATFCSD300000$"),              // flow-control data template
@@ -57,6 +55,11 @@ object CommandWhitelist {
                                                // ECU answers it with a negative response (7F 10 12)
                                                // but still needs to see it first
         Regex("^10C0$"),                      // KWP2000-PSA: start "PSA diagnostic session"
+        Regex("^1001$"),                      // UDS DiagnosticSessionControl (return to default
+                                               // session) - sent in the probe's teardown so the ECU
+                                               // actually leaves the session 1003/10C0 put it into;
+                                               // without this it kept rejecting ordinary Mode 01
+                                               // requests afterward with "conditions not correct"
         Regex("^21(?:FE|C8|CC|C6|C5|C4|C0|B0)$"), // KWP2000-PSA ReadDataByLocalIdentifier: only the
                                                // specific identifiers confirmed from the real capture
     )
