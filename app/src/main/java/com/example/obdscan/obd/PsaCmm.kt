@@ -24,7 +24,7 @@ package com.example.obdscan.obd
  * that is confirmed-looking but wrong, it's left out entirely. Everything else below passed this
  * same sanity check against the real capture.
  *
- * [PsaCmm.knownPartNumbers] still decides [ObdSession.PsaCmmResult.confirmed]: if the connected
+ * [PsaCmm.knownPartNumbers] still decides [ObdSession.PsaSessionResult.confirmed]: if the connected
  * ECU's own reported part number matches one of these documented SID803/SID803A variants, the
  * reading is confirmed for that exact ECU; if not, the same request format is still tried (it's a
  * reasonable guess for a closely related ECU, and is now additionally backed by a real capture

@@ -266,7 +266,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         caps = null; mode06 = null; vehicleCheck = null
         overview = null; modules.clear(); scanProgress = null; scanBusy = false; systemsSupported = null
         battery = BatteryResult(); batteryRunning = false; batteryMsg = ""
-        psaResult = null; psaBusy = false; psaLiveEnabled = false
+        psaSessionInfo = null; psaBusy = false; psaSessionActive = false; psaValues = emptyList()
     }
 
     fun loadCodes() = viewModelScope.launch {
@@ -341,19 +341,8 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             }
             error = null
             if (extCommands.isNotEmpty() && liveCycle % 25 == 0) pollExtendedOnce()
-            // Much less often than the Mode 22 extended poll above: a full PSA probe is ~20 AT/OBD
-            // round trips (session open, identification, 7 data records, teardown), not one or two,
-            // so running it as often as every 25 cycles would make it dominate the live loop.
-            if (psaLiveEnabled && liveCycle % 150 == 0) pollPsaOnce()
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) { error = e.message }
-    }
-
-    /** Refreshes [psaResult] in place, without disturbing the main live-data error state on failure. */
-    private suspend fun pollPsaOnce() {
-        try { psaResult = opLock.withLock { session.readPsaCmm() } }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) { /* keep showing the last good reading rather than blank the section */ }
     }
 
     /** One slow pass over the vehicle-specific (Mode 22) signals, if a profile is loaded. Read-only. */
@@ -437,33 +426,97 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------- PSA engine ECU (experimental, see PsaCmm)
+    /** True only while opening or closing a PSA session - brief, not the whole time it's open. */
     var psaBusy by mutableStateOf(false)
         private set
-    var psaResult by mutableStateOf<ObdSession.PsaCmmResult?>(null)
+
+    /** Set once, when [startPsaSession] opens the session - identification, not live values. */
+    var psaSessionInfo by mutableStateOf<ObdSession.PsaSessionResult?>(null)
         private set
 
     /**
-     * True once a PSA engine-ECU read has actually gotten a reply at least once this connection -
-     * at that point [pollLive] starts re-running the probe on its own, slow, cadence, so the
-     * reading on the Live tab stays current instead of being a one-shot snapshot from Tools. This
-     * is opt-in-by-success rather than automatic from the start: on a car with no PSA engine ECU
-     * at all (e.g. the Audi A3 this app is also tested on), the probe's session-start request gets
-     * no reply and has to time out before giving up - repeating that every live cycle on every car
-     * would make ordinary live data sluggish for no benefit. Only a car that has already proven it
-     * answers pays that cost, and only occasionally.
+     * True for as long as a PSA session is open. While this is true, [LivePage]'s own polling loop
+     * calls [pollPsaLive] instead of [pollLive] - the two can't run at once, because opening this
+     * session repoints the adapter's header/filter/flow-control at a different ECU entirely. This
+     * stays true until [stopPsaSession] is called; there's no timeout or automatic cutoff, so the
+     * reading is genuinely live for as long as the person is looking at it, same as the Overview
+     * tab's live PIDs - just not at the same time as those PIDs, which this car's engine ECU has no
+     * way to do (see [stopPsaSession] for how that was confirmed, not assumed).
      */
-    var psaLiveEnabled by mutableStateOf(false)
+    var psaSessionActive by mutableStateOf(false)
         private set
 
-    fun readPsaCmm() = viewModelScope.launch {
-        psaBusy = true; psaResult = null
-        try { psaResult = opLock.withLock { session.readPsaCmm() } }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) { psaResult = ObdSession.PsaCmmResult(false, null, emptyList(), e.message) }
-        finally {
-            psaBusy = false
-            if (psaResult?.values?.isNotEmpty() == true) psaLiveEnabled = true
+    /** Latest live reading from [pollPsaLive], kept from the last successful poll on a transient miss. */
+    var psaValues by mutableStateOf<List<Triple<String, Double, String>>>(emptyList())
+        private set
+
+    fun startPsaSession() = viewModelScope.launch {
+        psaBusy = true; psaSessionInfo = null; psaValues = emptyList()
+        try {
+            opLock.withLock {
+                val r = session.openPsaSession()
+                psaSessionInfo = r
+                if (r.error == null) {
+                    psaSessionActive = true
+                    psaValues = session.readPsaLiveOnce()
+                }
+            }
         }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { psaSessionInfo = ObdSession.PsaSessionResult(false, null, e.message) }
+        finally { psaBusy = false }
+    }
+
+    /** Called repeatedly by [LivePage] while [psaSessionActive] is true - see its doc for why. */
+    suspend fun pollPsaLive() {
+        try {
+            val got = opLock.withLock { session.readPsaLiveOnce() }
+            if (got.isNotEmpty()) psaValues = got // keep showing the last good reading on a transient miss
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) { /* same: keep the last good reading rather than blank the section */ }
+    }
+
+    fun stopPsaSession() = viewModelScope.launch {
+        psaBusy = true
+        try {
+            opLock.withLock {
+                session.closePsaSession()
+                reconnectAfterPsa()
+            }
+        } finally {
+            psaSessionActive = false; psaBusy = false
+        }
+    }
+
+    /**
+     * A full reconnect, run right after [closePsaSession] - not a dropped-connection recovery (see
+     * [reconnect]), a deliberate one. Confirmed from a real debug log AND from a real Bluetooth
+     * capture of EOBD Facile hitting the identical wall on the same car: this ECU's manufacturer
+     * diagnostic session gives no software way to cleanly resume generic OBD-II reads afterward, in
+     * either app - not a bug in this app's teardown, a limitation of the ECU itself. EOBD Facile
+     * sidesteps it by never mixing this ECU's readings with generic ones in the same connection (it
+     * reconnects when you switch away from that screen); this does the same thing automatically
+     * instead of leaving it to the person to notice and reconnect by hand. Runs inside the same
+     * opLock as the close, so nothing else can touch the adapter mid-reconnect. Deliberately doesn't
+     * touch codes/overview/scan history - only the transport and session need redoing.
+     */
+    private suspend fun reconnectAfterPsa() {
+        val d = lastDevice ?: return
+        message = "Reconnecting…"
+        for (attempt in 1..3) {
+            try {
+                transport.close()
+                delay(500)
+                transport.connect(d)
+                session.initialise()
+                supported = session.supportedPids()
+                session.probeFeatures()
+                message = null
+                return
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { /* try again */ }
+        }
+        message = "Reconnected to the adapter, but the car didn't answer afterward. Try Reconnect from the menu."
     }
 
     // ---------------------------------------------------------------- Guided checks
@@ -874,7 +927,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /**
-     * A second, independent diesel signal: the PSA engine-ECU probe's own [PsaCmmResult.confirmed]
+     * A second, independent diesel signal: the PSA engine-ECU probe's own [PsaSessionResult.confirmed]
      * flag, which is true only when the connected ECU's own reported software part number exactly
      * matches one PSA-RE documents as a SID803 or SID803A ECU - and both of those are specifically
      * the HDI *diesel* engine-control-unit family for this manufacturer (see PsaCmm's file comment
@@ -883,7 +936,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
      * to assert a value because it's confirmed wrong on this exact car.
      */
     private val fuelTypeFromPsaMatch: FuelType?
-        get() = if (psaResult?.confirmed == true) FuelType.DIESEL else null
+        get() = if (psaSessionInfo?.confirmed == true) FuelType.DIESEL else null
 
     /**
      * Petrol or diesel. Prefers the explicit PID 0x51, then a confirmed PSA SID803/SID803A ECU

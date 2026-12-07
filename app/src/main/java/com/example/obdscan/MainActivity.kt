@@ -475,9 +475,15 @@ private fun codeInfo(code: String): String {
 
 @Composable
 fun LivePage(vm: ObdViewModel) {
-    // Polls only while this page is on screen; leaving the page cancels the loop.
+    // Polls only while this page is on screen; leaving the page cancels the loop. While a PSA
+    // engine-ECU session is open, this polls that instead of generic PIDs - the two can't run at
+    // once (see ObdViewModel.psaSessionActive for why), so this is what makes the PSA reading
+    // genuinely live rather than a one-off snapshot, for as long as that session stays open.
     LaunchedEffect(Unit) {
-        while (true) { vm.pollLive(); delay(if (vm.error != null) 1000L else 20L) }
+        while (true) {
+            if (vm.psaSessionActive) vm.pollPsaLive() else vm.pollLive()
+            delay(if (vm.psaSessionActive) 400L else if (vm.error != null) 1000L else 20L)
+        }
     }
     val ok = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
     var helpRow by remember { mutableStateOf<LiveRow?>(null) }
@@ -576,40 +582,47 @@ fun LivePage(vm: ObdViewModel) {
                     "Engine ECU (PSA, experimental)", style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                 )
-                if (!vm.psaLiveEnabled) {
+                if (!vm.psaSessionActive) {
                     // A manual, explicit tap, not automatic - confirmed from real debug logs that
                     // this probe's AT-command burst reliably leaves the adapter unresponsive for
                     // whatever follows it, so it only ever runs when someone actually asks for it,
                     // never as part of connecting (which used to run it automatically for every
                     // car, PSA or not, and broke ordinary Codes/Overview/live-data loading).
                     Text(
-                        "Only on a PSA/Citroën/Peugeot diesel. May briefly disrupt other readings " +
-                            "while it runs - try it once the car is idling and you're not relying on live data.",
+                        "Only on a PSA/Citroën/Peugeot diesel. This switches the adapter to that " +
+                            "ECU's own mode, so ordinary readings pause while it's open - tap Stop " +
+                            "when done and the app reconnects and goes back to normal on its own.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(onClick = { vm.readPsaCmm() }, enabled = !vm.psaBusy) {
-                        Text(if (vm.psaBusy) "Reading…" else "Check for PSA engine ECU")
+                    Button(onClick = { vm.startPsaSession() }, enabled = !vm.psaBusy) {
+                        Text(if (vm.psaBusy) "Connecting…" else "Start PSA engine ECU session")
                     }
-                    vm.psaResult?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                } else vm.psaResult?.let { r ->
-                    if (r.values.isEmpty()) {
+                    vm.psaSessionInfo?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                } else {
+                    val r = vm.psaSessionInfo
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            r.error ?: "Reading…",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                        )
-                    } else {
-                        Text(
-                            if (r.confirmed) "Confirmed - part number ${r.softwareReference} matches a documented SID803/SID803A ECU."
-                            else "* Unconfirmed - part number ${r.softwareReference ?: "unknown"} isn't one PSA-RE documents, " +
+                            if (r?.confirmed == true) "Confirmed - part number ${r.softwareReference} matches a documented SID803/SID803A ECU."
+                            else "* Unconfirmed - part number ${r?.softwareReference ?: "unknown"} isn't one PSA-RE documents, " +
                                 "so these numbers come from a related ECU's layout and may be wrong for your car.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (r.confirmed) ok else MaterialTheme.colorScheme.error,
+                            color = if (r?.confirmed == true) ok else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
                         )
+                        TextButton(onClick = { vm.stopPsaSession() }, enabled = !vm.psaBusy) {
+                            Text(if (vm.psaBusy) "Stopping…" else "Stop")
+                        }
+                    }
+                    if (vm.psaValues.isEmpty()) {
+                        Text(
+                            "Reading…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
                         Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                            r.values.forEach { (name, value, unit) ->
+                            vm.psaValues.forEach { (name, value, unit) ->
                                 val shown = if (value == Math.rint(value)) "%.0f".format(value) else "%.2f".format(value)
                                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                    Text((if (r.confirmed) "" else "* ") + name, Modifier.weight(0.6f), style = MaterialTheme.typography.bodySmall)
+                                    Text((if (r?.confirmed == true) "" else "* ") + name, Modifier.weight(0.6f), style = MaterialTheme.typography.bodySmall)
                                     Text("$shown $unit", Modifier.weight(0.4f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

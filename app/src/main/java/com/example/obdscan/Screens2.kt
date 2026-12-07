@@ -162,13 +162,13 @@ fun OverviewPage(vm: ObdViewModel) {
                 FindingRow(
                     "Fuel type", when (vm.fuelType) { FuelType.DIESEL -> "diesel"; FuelType.PETROL -> "petrol"; FuelType.UNKNOWN -> "unknown" }, null,
                     when {
-                        vm.psaResult?.confirmed == true -> "Confirmed: the engine ECU's own software reference " +
-                            "matches a documented PSA HDI diesel ECU (SID803/SID803A), from the Tools screen's PSA read."
+                        vm.psaSessionInfo?.confirmed == true -> "Confirmed: the engine ECU's own software reference " +
+                            "matches a documented PSA HDI diesel ECU (SID803/SID803A), from the Live tab's PSA session."
                         vm.fuelTypeConfirmed -> "Confirmed via the car's explicit fuel-type PID (0151)."
                         else -> "The car's explicit fuel-type PID (0151) didn't answer, so this isn't shown - " +
                             "an ignition-type flag (PID 0101) exists as a fallback on some cars, but this " +
-                            "ECU is known to report it incorrectly, so we don't guess from it. Running the " +
-                            "PSA engine-ECU read in Tools may confirm it a different way."
+                            "ECU is known to report it incorrectly, so we don't guess from it. Starting the " +
+                            "PSA engine-ECU session on the Live tab may confirm it a different way."
                     },
                 )
                 ov?.calibrationId?.let { FindingRow("Calibration ID", it, null, "The ECU's own software identifier.") }

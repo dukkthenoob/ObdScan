@@ -307,133 +307,113 @@ class ObdSession(private val transport: ObdTransport) {
         } finally { withContext(NonCancellable) { runCatching { send("ATSH7DF") } } }
     }
 
-    /** Result of a best-effort PSA engine-ECU read. See [PsaCmm] for what "confirmed" actually means. */
-    data class PsaCmmResult(
+    /** Result of opening a PSA diagnostic session - identification only, no live values yet. */
+    data class PsaSessionResult(
         val confirmed: Boolean,
         val softwareReference: String?,
-        val values: List<Triple<String, Double, String>>,
         val error: String? = null,
     )
 
     /**
-     * Best-effort read from a PSA/Citroën/Peugeot diesel engine ECU using PSA's own proprietary
-     * protocol (not SAE J1979). See [PsaCmm] for sourcing and the honesty caveat: this only ever
-     * reads, and [PsaCmmResult.confirmed] tells the caller whether the connected ECU's own
-     * reported part number actually matches a documented one, or whether this is an untested
-     * guess borrowed from a closely related ECU that must be shown to the person as such.
+     * Opens a PSA/Citroën/Peugeot diesel engine-ECU diagnostic session using PSA's own proprietary
+     * protocol (not SAE J1979) and reads its identification. See [PsaCmm] for sourcing and the
+     * honesty caveat: [PsaSessionResult.confirmed] tells the caller whether the connected ECU's own
+     * reported part number actually matches a documented one, or whether this is an untested guess
+     * borrowed from a closely related ECU that must be shown to the person as such.
+     *
+     * On success, the adapter is left addressed at this ECU (6A8/688) - call [readPsaLiveOnce] as
+     * many times as wanted for live values (exactly how EOBD Facile's own "specific ECU" view
+     * behaves, confirmed from a real capture: it keeps re-polling the same eight local identifiers
+     * without repeating this setup each time), then [closePsaSession] exactly once when done. On
+     * failure, this closes the session itself - there is nothing for the caller to undo.
      */
-    suspend fun readPsaCmm(): PsaCmmResult {
-        try {
-            // This exact sequence - CAN mask/filter plus explicit flow control, rather than the
-            // simpler ATCRA this app used before - is copied from a real captured session of
-            // EOBD Facile reading this exact car, because that is the sequence actually proven to
-            // get a reply from this ECU. A short pause after each one: confirmed from three real
-            // debug logs that firing these back-to-back as fast as the serial link allows reliably
-            // leaves the adapter unresponsive for everything that follows, even though each one
-            // acknowledges "OK" immediately - the adapter's firmware likely needs a moment to
-            // actually apply a header/filter/flow-control change to its CAN controller, not just
-            // echo the command. Each line is one more point where it can get out of sync, so this
-            // read stays a deliberate, occasional tap rather than something run on every connection.
-            send("ATSH%03X".format(PsaCmm.REQUEST_HDR)); delay(30)
-            send("ATCM7FF"); delay(30)
-            send("ATCF%03X".format(PsaCmm.RESPONSE_HDR)); delay(30)
-            send("ATCAF1"); delay(30)
-            send("ATCFC1"); delay(30)
-            send("ATFCSD300000"); delay(30)
-            send("ATFCSH%03X".format(PsaCmm.REQUEST_HDR)); delay(30)
-            send("ATFCSM1"); delay(30)
+    suspend fun openPsaSession(): PsaSessionResult {
+        // This exact sequence - CAN mask/filter plus explicit flow control, rather than the
+        // simpler ATCRA this app used before - is copied from a real captured session of EOBD
+        // Facile reading this exact car, because that is the sequence actually proven to get a
+        // reply from this ECU. A short pause after each one: confirmed from three real debug logs
+        // that firing these back-to-back as fast as the serial link allows reliably leaves the
+        // adapter unresponsive for everything that follows, even though each one acknowledges "OK"
+        // immediately - the adapter's firmware likely needs a moment to actually apply a
+        // header/filter/flow-control change to its CAN controller, not just echo the command.
+        send("ATSH%03X".format(PsaCmm.REQUEST_HDR)); delay(30)
+        send("ATCM7FF"); delay(30)
+        send("ATCF%03X".format(PsaCmm.RESPONSE_HDR)); delay(30)
+        send("ATCAF1"); delay(30)
+        send("ATCFC1"); delay(30)
+        send("ATFCSD300000"); delay(30)
+        send("ATFCSH%03X".format(PsaCmm.REQUEST_HDR)); delay(30)
+        send("ATFCSM1"); delay(30)
 
-            // The real EOBD Facile capture sends two throwaway requests before the session
-            // command: a legacy bare "81" (StartCommunication - this ECU answers it positively,
-            // and apparently needs to see it before it will answer anything else), then "1003"
-            // (the standard UDS extended-session request, which this ECU actually *rejects* with
-            // a negative response, but still needs to have been asked). Skipping straight to the
-            // PSA-specific 10C0 - which is what this app did before - got a clean NO DATA every
-            // time, even with the identical header/filter/flow-control setup above. Neither
-            // reply is used for anything; this is purely about the ECU having seen them first.
-            runCatching { send("81") }
-            runCatching { send("1003") }
+        // The real EOBD Facile capture sends two throwaway requests before the session command: a
+        // legacy bare "81" (StartCommunication - this ECU answers it positively, and apparently
+        // needs to see it before it will answer anything else), then "1003" (the standard UDS
+        // extended-session request, which this ECU actually *rejects* with a negative response,
+        // but still needs to have been asked). Skipping straight to the PSA-specific 10C0 - which
+        // is what this app did before - got a clean NO DATA every time, even with the identical
+        // header/filter/flow-control setup above. Neither reply is used for anything; this is
+        // purely about the ECU having seen them first.
+        runCatching { send("81") }
+        runCatching { send("1003") }
 
-            val sessionLines = reassemble(send("10%02X".format(PsaCmm.SESSION), 4_000))
-            val sessionOk = sessionLines.any { it.startsWith("50%02X".format(PsaCmm.SESSION)) }
-            if (!sessionOk) {
-                val neg = sessionLines.firstOrNull { it.startsWith("7F10") }
-                val msg = if (neg != null) "The ECU refused to start a diagnostic session (code ${neg.takeLast(2)})."
-                else "No reply at this address - this car's engine ECU likely uses different addressing than documented."
-                return PsaCmmResult(false, null, emptyList(), msg)
+        val sessionLines = reassemble(send("10%02X".format(PsaCmm.SESSION), 4_000))
+        val sessionOk = sessionLines.any { it.startsWith("50%02X".format(PsaCmm.SESSION)) }
+        if (!sessionOk) {
+            closePsaSession()
+            val neg = sessionLines.firstOrNull { it.startsWith("7F10") }
+            val msg = if (neg != null) "The ECU refused to start a diagnostic session (code ${neg.takeLast(2)})."
+            else "No reply at this address - this car's engine ECU likely uses different addressing than documented."
+            return PsaSessionResult(false, null, msg)
+        }
+
+        val idLines = reassemble(send("21%02X".format(PsaCmm.LID_IDENTIFICATION), 6_000))
+        val idHex = idLines.firstOrNull { it.startsWith("61%02X".format(PsaCmm.LID_IDENTIFICATION)) }
+        val softwareRef = idHex?.let { runCatching { PsaCmm.decodeIdentification(hexBytes(it.drop(4))) }.getOrNull() }
+        val confirmed = softwareRef != null && PsaCmm.knownPartNumbers.contains(softwareRef)
+        return PsaSessionResult(confirmed, softwareRef)
+    }
+
+    /**
+     * One pass over every local identifier confirmed from the real capture (see [PsaCmm]), in the
+     * same order the real app used them. Call this repeatedly, as fast or as slow as wanted, while
+     * a session opened by [openPsaSession] is still open, for continuously-updating live values -
+     * it does not repeat the session setup, so it costs only the eight read round trips, not the
+     * whole probe. Returns an empty list if the ECU answered none of them (a transient miss, not
+     * necessarily a lost session - the caller decides whether to keep polling or give up).
+     */
+    suspend fun readPsaLiveOnce(): List<Triple<String, Double, String>> {
+        val values = mutableListOf<Triple<String, Double, String>>()
+        for (record in PsaCmm.liveRecords) {
+            val lines = reassemble(send("21%02X".format(record.lid), 6_000))
+            val hex = lines.firstOrNull { it.startsWith("61%02X".format(record.lid)) }
+            if (hex != null) {
+                runCatching { PsaCmm.decodeLiveRecord(record, hexBytes(hex.drop(4))) }
+                    .getOrNull()?.let { values += it }
             }
+        }
+        return values
+    }
 
-            val idLines = reassemble(send("21%02X".format(PsaCmm.LID_IDENTIFICATION), 6_000))
-            val idHex = idLines.firstOrNull { it.startsWith("61%02X".format(PsaCmm.LID_IDENTIFICATION)) }
-            val softwareRef = idHex?.let { runCatching { PsaCmm.decodeIdentification(hexBytes(it.drop(4))) }.getOrNull() }
-            val confirmed = softwareRef != null && PsaCmm.knownPartNumbers.contains(softwareRef)
-
-            // Poll every local identifier confirmed from the real capture (see PsaCmm), in the
-            // same order the real app used them, collecting whatever each one decodes to.
-            val values = mutableListOf<Triple<String, Double, String>>()
-            var anyReply = false
-            var lastRefusal: String? = null
-            for (record in PsaCmm.liveRecords) {
-                val lines = reassemble(send("21%02X".format(record.lid), 6_000))
-                val hex = lines.firstOrNull { it.startsWith("61%02X".format(record.lid)) }
-                if (hex != null) {
-                    anyReply = true
-                    runCatching { PsaCmm.decodeLiveRecord(record, hexBytes(hex.drop(4))) }
-                        .getOrNull()?.let { values += it }
-                } else {
-                    lines.firstOrNull { it.startsWith("7F21") }?.let { lastRefusal = it.takeLast(2) }
-                }
-            }
-            if (!anyReply) {
-                val msg = if (lastRefusal != null) "The ECU refused the live-data reads (code $lastRefusal)."
-                else "The ECU replied but not with any of the expected live-data records."
-                return PsaCmmResult(confirmed, softwareRef, emptyList(), msg)
-            }
-            return PsaCmmResult(confirmed, softwareRef, values)
-        } finally {
-            withContext(NonCancellable) {
-                // ATCAF0 matters as much as the rest of this reset: this adapter defaults to CAN
-                // auto-formatting OFF (confirmed from real captures - ordinary live-data replies
-                // use the manual multi-frame format this app expects). The probe above turns it ON
-                // (ATCAF1) to simplify reading the session reply; without resetting it back here,
-                // every normal command after running this probe comes back as raw, garbled frames
-                // instead of a clean parsed reply - confirmed from a real session where this ran for
-                // over a minute and never recovered on its own.
-                // ATCM000/ATCF000 ("reset" the mask/filter to all zeros) was the real bug here,
-                // confirmed from a real debug log: a mask of 000 means "don't check any bits",
-                // which combined with a filter of 000 is the documented ELM327 way to accept
-                // EVERY CAN ID on the bus, not "no custom filter" - it does not restore the
-                // adapter's normal automatic filtering. That log showed the probe and its own
-                // teardown complete perfectly cleanly, "OK" on every line, and the very next
-                // ordinary command still came back as garbage and never recovered - because by
-                // then the adapter was wide open to the whole bus with headers off, so any
-                // frame from any module could arrive first and get mistaken for the reply.
-                // Several earlier fixes attacked this from the adapter side (CAN mask/filter
-                // restores, forcing ATSP0 re-detect) and two attacked it by trying to explicitly
-                // end the manufacturer diagnostic session the probe starts with "10C0" (UDS
-                // "1001", then KWP2000 "20") - all confirmed wrong from real debug logs: the engine
-                // ECU keeps answering every ordinary PID request afterward with a clean negative
-                // response "7F 04 22" (NRC 0x22, "conditions not correct") then NO DATA, and both
-                // "1001" and "20" were themselves flatly rejected ("subfunction/service not
-                // supported") - this ECU doesn't implement a session-end service this app can call.
-                // The thing none of those attempts changed: this app immediately resumes hammering
-                // the ECU with fresh requests (every 90-250ms) right after the probe, every single
-                // time, including the rejected teardown commands themselves. KWP2000 ECUs are
-                // specified to drop back to their default session on their own after a few seconds
-                // of bus silence (the "S3" inactivity timer) with no tester-present keepalive - but
-                // only if nothing talks to them in that window. Every attempt so far denied it that
-                // window. So instead of guessing another session-end command, stop sending this ECU
-                // anything else and give it real silence to time out on its own.
-                runCatching {
-                    send("ATCFC0"); delay(30)
-                    send("ATSP0"); delay(30)
-                    send("ATCAF0"); delay(30)
-                    send("ATSH7DF"); delay(30)
-                }
-                // No bus traffic at all for several seconds - long enough to clear the KWP2000
-                // spec's default 5 s S3 inactivity timer with margin - before this app (or any other
-                // coroutine waiting on opLock, which is still held here) sends the ECU anything else.
-                delay(6_000)
+    /**
+     * Ends a PSA session opened by [openPsaSession]. This only tidies up the adapter's own local
+     * state (flow control, CAN auto-formatting, header) - it deliberately does not try to restore
+     * the CAN mask/filter or end the ECU's own manufacturer diagnostic session, both of which were
+     * tried and confirmed not to work (see git history): two different CAN mask/filter restores, a
+     * forced ATSP0 protocol re-detect, two different standard session-end commands (UDS "1001",
+     * KWP2000 "20"), and a 6-second bus-silence wait all failed to let the engine ECU answer
+     * ordinary requests again afterward. A real Bluetooth capture of EOBD Facile confirmed this
+     * isn't a bug in this app's teardown: it hits the identical wall on the same car, and recovers
+     * the same way this app now does - by reconnecting from scratch (see [ObdViewModel]'s
+     * `reconnectAfterPsa`), which re-sends ATZ and fully resets the adapter, making a careful
+     * restore here pointless. This cleanup exists only for basic tidiness in case this is ever
+     * called without that reconnect following it.
+     */
+    suspend fun closePsaSession() {
+        withContext(NonCancellable) {
+            runCatching {
+                send("ATCFC0"); delay(30)
+                send("ATCAF0"); delay(30)
+                send("ATSH7DF"); delay(30)
             }
         }
     }
