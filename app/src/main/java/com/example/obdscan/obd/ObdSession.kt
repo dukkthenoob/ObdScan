@@ -1,5 +1,6 @@
 package com.example.obdscan.obd
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.TimeoutCancellationException
@@ -143,6 +144,12 @@ class ObdSession(private val transport: ObdTransport) {
                 .joinToString("\n")
             logAppend(LogEntry(t, cmd, reply, null))
             reply
+        } catch (e: CancellationException) {
+            // Not a protocol failure - just the caller going away (e.g. leaving the Live tab
+            // while a PSA read was in flight). Logging this as an "ERROR" was misleading: it made
+            // a normal navigation event look like the adapter or ECU did something wrong, when
+            // nothing was actually sent/received incorrectly here at all.
+            throw e
         } catch (e: Exception) {
             logAppend(LogEntry(t, cmd, null, e.message ?: e.toString()))
             throw e

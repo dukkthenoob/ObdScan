@@ -492,6 +492,18 @@ fun LivePage(vm: ObdViewModel) {
             delay(if (vm.psaSessionActive) 100L else if (vm.error != null) 1000L else 20L)
         }
     }
+    // Confirmed from a real debug log: switching away from this tab while a PSA session is open
+    // only cancels the polling loop above - nothing was actually closing the session itself, so
+    // the adapter stayed addressed to the PSA ECU and every other screen started failing (a
+    // freeze-frame read got rejected outright, a reconnect attempt got silence) until the user
+    // noticed and manually reconnected. stopPsaSession() is what the Stop button already calls to
+    // close this out properly (teardown + automatic reconnect) - run that here too whenever this
+    // page goes away mid-session, not just on an explicit tap. Covers mid-start as well
+    // (psaBusy && not yet active) - the two share ObdViewModel's opLock, so this simply waits its
+    // turn and closes the session right after it finishes opening, rather than racing it.
+    DisposableEffect(Unit) {
+        onDispose { if (vm.psaSessionActive || vm.psaBusy) vm.stopPsaSession() }
+    }
     val ok = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
     // Replaces the whole page - not shown alongside the normal table, which would otherwise sit
     // there frozen and unreadable for as long as this is open (explicit ask: no leftover data,
