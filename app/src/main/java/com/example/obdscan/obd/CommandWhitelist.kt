@@ -39,8 +39,13 @@ object CommandWhitelist {
                                                // comes back as raw, unparseable garbage
         Regex("^ATCFC1$"),                    // flow control on
         Regex("^ATCFC0$"),                    // flow control off (cleanup)
-        Regex("^ATCM000$"),                   // CAN mask reopened to accept all (cleanup)
-        Regex("^ATCF000$"),                   // CAN filter reopened to accept all (cleanup)
+        Regex("^ATCM7F8$"),                   // CAN mask restored to the standard OBD-II response
+                                               // window after the PSA probe (cleanup) - ATCM000
+                                               // below turned out to mean "accept every CAN ID",
+                                               // not "no custom filter", so this replaced it
+        Regex("^ATCF7E8$"),                   // CAN filter restored to 7E8 (ECU replies 7E8-7EF)
+        Regex("^ATCM000$"),                   // (legacy, unused) CAN mask reopened to accept all
+        Regex("^ATCF000$"),                   // (legacy, unused) CAN filter reopened to accept all
         Regex("^ATFCSD300000$"),              // flow-control data template
         Regex("^ATFCSH6A8$"),                 // flow-control header
         Regex("^ATFCSM1$"),                   // flow-control mode
