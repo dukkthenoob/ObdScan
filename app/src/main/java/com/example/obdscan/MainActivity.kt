@@ -10,7 +10,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -668,27 +667,12 @@ private fun PsaSessionPage(vm: ObdViewModel, ok: Color) {
             } else {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     vm.psaValues.forEach { (name, value, unit) ->
-                        key(name) {
-                            // Each poll reads a fresh raw value, so without this the number just
-                            // snaps straight to it every ~1s - noticeably choppier than EOBD
-                            // Facile's feel. Tweening it in over roughly one poll interval reads
-                            // as a smooth live gauge instead of a sequence of jump-cuts, which is
-                            // purely cosmetic - it doesn't change what's actually been read from
-                            // the car, only how the number moves on screen. Skipped for unitless
-                            // fields (flags/raw codes, e.g. "Cooling fan relay active") since those
-                            // are discrete states, not physical quantities - animating 0 into 1
-                            // would show a meaningless fractional value partway through.
-                            val animated = if (unit.isEmpty()) value else {
-                                val a by animateFloatAsState(value.toFloat(), tween(900), label = name)
-                                a.toDouble()
-                            }
-                            val shown = if (animated == Math.rint(animated)) "%.0f".format(animated) else "%.2f".format(animated)
-                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                Text((if (r?.confirmed == true) "" else "* ") + name, Modifier.weight(0.6f))
-                                Text("$shown $unit", Modifier.weight(0.4f), fontWeight = FontWeight.SemiBold)
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        val shown = if (value == Math.rint(value)) "%.0f".format(value) else "%.2f".format(value)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text((if (r?.confirmed == true) "" else "* ") + name, Modifier.weight(0.6f))
+                            Text("$shown $unit", Modifier.weight(0.4f), fontWeight = FontWeight.SemiBold)
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
