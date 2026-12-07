@@ -308,7 +308,12 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val defs = Pids.all.filter { it.pid in supported }
             liveCycle++
-            val got = opLock.withLock { session.readPids(defs.map { it.pid }) }
+            // Confirmed from a real debug log: LivePage's own loop picks pollLive() vs. pollPsaLive()
+            // before calling either, but a call already queued on opLock can still be sitting there
+            // when a PSA session opens or closes around it, so it's worth a second check once this
+            // call actually gets the lock - a few stray generic requests hit the PSA-addressed ECU
+            // right after a session opened (harmless: a clean rejection, not corruption, but wasted).
+            val got = opLock.withLock { if (psaSessionActive) emptyMap() else session.readPids(defs.map { it.pid }) }
             for (def in defs) liveValues[def.pid] = got[def.pid]?.let { def.value(it) }
 
             if (graphPids.isNotEmpty()) {
@@ -470,7 +475,12 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     /** Called repeatedly by [LivePage] while [psaSessionActive] is true - see its doc for why. */
     suspend fun pollPsaLive() {
         try {
-            val got = opLock.withLock { session.readPsaLiveOnce() }
+            // Confirmed from a real debug log: a poll queued on opLock just before Stop is tapped
+            // can still be waiting when stopPsaSession's own close-and-reconnect finishes and frees
+            // the lock, so without this check it goes ahead and sends all seven reads to the
+            // now-reconnected, generic-mode adapter - seven clean NO DATA replies, ~1.4 wasted
+            // seconds, no corruption, but no reason to let it happen now that it's been seen.
+            val got = opLock.withLock { if (!psaSessionActive) emptyList() else session.readPsaLiveOnce() }
             if (got.isNotEmpty()) psaValues = got // keep showing the last good reading on a transient miss
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) { /* same: keep the last good reading rather than blank the section */ }
@@ -482,9 +492,13 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             opLock.withLock {
                 session.closePsaSession()
                 reconnectAfterPsa()
+                // Flipped here, inside the same lock, rather than in the outer finally below: a
+                // pollPsaLive() call queued on this same lock checks this flag the instant it gets
+                // in, so it has to already be false by then, not just "probably" set a moment later.
+                psaSessionActive = false
             }
         } finally {
-            psaSessionActive = false; psaBusy = false
+            psaBusy = false
         }
     }
 
