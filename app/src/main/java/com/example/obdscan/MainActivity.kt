@@ -482,7 +482,14 @@ fun LivePage(vm: ObdViewModel) {
     LaunchedEffect(Unit) {
         while (true) {
             if (vm.psaSessionActive) vm.pollPsaLive() else vm.pollLive()
-            delay(if (vm.psaSessionActive) 400L else if (vm.error != null) 1000L else 20L)
+            // The PSA pass itself already takes a while - it reads 7 local identifiers one at a
+            // time (this ECU's protocol has no equivalent of the CAN PID-grouping generic polling
+            // uses, so there's no way to combine them into fewer requests) - confirmed from a real
+            // EOBD Facile capture against this exact car that just those 7 round trips take
+            // roughly 450-850ms on their own. 400ms on top of that was overly cautious; nothing
+            // points to this ECU needing extra rest between full passes, so this just keeps a
+            // small, non-zero gap rather than hammering it back-to-back.
+            delay(if (vm.psaSessionActive) 100L else if (vm.error != null) 1000L else 20L)
         }
     }
     val ok = if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
