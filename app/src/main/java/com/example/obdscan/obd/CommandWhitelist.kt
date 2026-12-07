@@ -55,13 +55,10 @@ object CommandWhitelist {
                                                // ECU answers it with a negative response (7F 10 12)
                                                // but still needs to see it first
         Regex("^10C0$"),                      // KWP2000-PSA: start "PSA diagnostic session"
-        Regex("^20$"),                        // KWP2000 StopDiagnosticSession (no subfunction) -
-                                               // sent in the probe's teardown so the ECU actually
-                                               // leaves the session 10C0 put it into. A UDS-style
-                                               // "1001" was tried first and rejected with "subfunction
-                                               // not supported" - the same rejection 1003 always gets
-                                               // - confirming this ECU speaks KWP2000, not UDS, and
-                                               // KWP2000's session-end service is 0x20, not SID 0x10
+        Regex("^20$"),                        // (legacy, unused) KWP2000 StopDiagnosticSession -
+                                               // this ECU rejects it ("service not supported"), same
+                                               // as the UDS "1001" attempt before it; teardown no
+                                               // longer tries to explicitly end the session at all
         Regex("^21(?:FE|C8|CC|C6|C5|C4|C0|B0)$"), // KWP2000-PSA ReadDataByLocalIdentifier: only the
                                                // specific identifiers confirmed from the real capture
     )

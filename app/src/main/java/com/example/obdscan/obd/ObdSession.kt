@@ -408,30 +408,32 @@ class ObdSession(private val transport: ObdTransport) {
                 // ordinary command still came back as garbage and never recovered - because by
                 // then the adapter was wide open to the whole bus with headers off, so any
                 // frame from any module could arrive first and get mistaken for the reply.
-                // Two earlier guesses at a CAN mask/filter restore, and separately forcing a full
-                // ATSP0 protocol re-detect, all left the engine ECU answering every ordinary PID
-                // request afterward with a clean negative response "7F 04 22" (NRC 0x22,
-                // "conditions not correct") then NO DATA - confirmed from real debug logs. That
-                // response isn't filter noise - it's the ECU saying a request doesn't fit the
-                // diagnostic session it's currently in, which the probe above puts it into via
-                // "10C0" and never explicitly ends.
-                // The next attempt sent UDS DiagnosticSessionControl back to the default session
-                // ("1001") to end it - also confirmed wrong, from a real log: this ECU rejects
-                // "1001" with "7F1012" (subfunction not supported), the exact same rejection it has
-                // always given "1003" at the start of the probe. That's the tell that this ECU does
-                // not implement standard UDS session subfunctions at all; "10C0" only ever worked
-                // because 0xC0 is a manufacturer-specific session value, not because SID 0x10 itself
-                // is supported generically. This is KWP2000 (ISO 14230), not UDS - the code's own
-                // long-standing comment on "10C0" already said so - and KWP2000 has its own,
-                // separate service for ending a session: 0x20 (StopDiagnosticSession, no
-                // subfunction), not another SID 0x10 attempt.
+                // Several earlier fixes attacked this from the adapter side (CAN mask/filter
+                // restores, forcing ATSP0 re-detect) and two attacked it by trying to explicitly
+                // end the manufacturer diagnostic session the probe starts with "10C0" (UDS
+                // "1001", then KWP2000 "20") - all confirmed wrong from real debug logs: the engine
+                // ECU keeps answering every ordinary PID request afterward with a clean negative
+                // response "7F 04 22" (NRC 0x22, "conditions not correct") then NO DATA, and both
+                // "1001" and "20" were themselves flatly rejected ("subfunction/service not
+                // supported") - this ECU doesn't implement a session-end service this app can call.
+                // The thing none of those attempts changed: this app immediately resumes hammering
+                // the ECU with fresh requests (every 90-250ms) right after the probe, every single
+                // time, including the rejected teardown commands themselves. KWP2000 ECUs are
+                // specified to drop back to their default session on their own after a few seconds
+                // of bus silence (the "S3" inactivity timer) with no tester-present keepalive - but
+                // only if nothing talks to them in that window. Every attempt so far denied it that
+                // window. So instead of guessing another session-end command, stop sending this ECU
+                // anything else and give it real silence to time out on its own.
                 runCatching {
-                    send("20"); delay(30)
                     send("ATCFC0"); delay(30)
                     send("ATSP0"); delay(30)
                     send("ATCAF0"); delay(30)
                     send("ATSH7DF"); delay(30)
                 }
+                // No bus traffic at all for several seconds - long enough to clear the KWP2000
+                // spec's default 5 s S3 inactivity timer with margin - before this app (or any other
+                // coroutine waiting on opLock, which is still held here) sends the ECU anything else.
+                delay(6_000)
             }
         }
     }
